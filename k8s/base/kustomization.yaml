@@ -85,6 +85,8 @@ configMapGenerator:
       - SERVER_PORT=8084
       - DB_URL=jdbc:postgresql://postgres-notificacao:5432/notificacao
       - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      # Versao da sessao do usuario (token revogado), conferida no CONNECT do WebSocket
+      - USUARIOS_URL=http://usuarios-service:8083
       # SMTP do Mailpit, sem autenticacao. Um SMTP real teria SPRING_MAIL_USERNAME e
       # SPRING_MAIL_PASSWORD num Secret, lidos pelo Deployment como o DB_PASSWORD
       - SPRING_MAIL_HOST=mailpit

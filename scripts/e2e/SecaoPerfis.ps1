@@ -1,6 +1,7 @@
 # Secao "perfis": CRUD de /api/usuarios (so ADMIN) e a tabela de permissoes do
 # docs/AUTENTICACAO.md, conferida com um usuario de cada perfil. ALUNO e RESPONSAVEL so leem o
-# aluno ligado a conta (referenciaId); uma conta sem referenciaId so ve as proprias notificacoes.
+# aluno ligado a conta (referenciaId); o usuarios-service nao cria conta ALUNO/RESPONSAVEL/PROFESSOR
+# sem vinculo, nem ADMIN com vinculo.
 
 function Invoke-SecaoPerfis {
     Initialize-Admin
@@ -12,7 +13,7 @@ function Invoke-SecaoPerfis {
     foreach ($usuario in @($u.Aluno, $u.Responsavel)) {
         Test-PermissoesLeitura $base $usuario
     }
-    Test-ContaSemReferencia $base
+    Test-VinculoObrigatorio
 }
 
 # GET /api/usuarios como a tela Usuarios chama (ativo, page, size), com e sem busca e perfil.
@@ -228,16 +229,25 @@ function Test-DadosDoProprioAluno([string]$Perfil, [string]$Token, $Proprio, $Ou
     }
 }
 
-# Conta ALUNO sem referenciaId: nao ve dado escolar nenhum, so as proprias notificacoes
-function Test-ContaSemReferencia($Base) {
-    $semVinculo = Connect-Usuario (New-Usuario 'ALUNO' $null)
-    $t = $semVinculo.Token
-    $id = $Base.Alunos[0].Aluno.id
-    Test-Erro (Invoke-Api -Metodo GET -Caminho ('/api/alunos/' + $id + '/boletim?anoLetivo=' + (Get-AnoLetivo)) -Token $t) 403 `
-        'ALUNO sem referenciaId: GET /api/alunos/{id}/boletim?anoLetivo='
-    Test-Erro (Invoke-Api -Metodo GET -Caminho ('/api/alunos/' + $id) -Token $t) 403 'ALUNO sem referenciaId: GET /api/alunos/{id}'
-    Test-Status (Invoke-Api -Metodo GET -Caminho '/api/notificacoes' -Token $t) 200 'ALUNO sem referenciaId: GET /api/notificacoes (as proprias)'
-    $r = Invoke-Api -Metodo GET -Caminho '/api/notificacoes/nao-lidas/contagem' -Token $t
-    Test-Status $r 200 'ALUNO sem referenciaId: GET /api/notificacoes/nao-lidas/contagem'
-    Test-Valor 'ALUNO sem referenciaId: nenhuma notificacao nao lida' 0 $r.Json.total
+# Vinculo (referenciaId) obrigatorio para PROFESSOR, ALUNO e RESPONSAVEL e proibido para ADMIN:
+# o usuarios-service recusa com 409 e nada e gravado. A regra do gateway para um token sem
+# referenciaId continua como defesa (testada no AcessoDoAlunoTest do api-gateway).
+function Test-VinculoObrigatorio {
+    $casos = @(
+        @{ Perfil = 'ALUNO'; Ref = $null; D = 'ALUNO sem referenciaId' }
+        @{ Perfil = 'RESPONSAVEL'; Ref = $null; D = 'RESPONSAVEL sem referenciaId' }
+        @{ Perfil = 'PROFESSOR'; Ref = 0; D = 'PROFESSOR com referenciaId 0' }
+        @{ Perfil = 'ADMIN'; Ref = 7; D = 'ADMIN com referenciaId' }
+    )
+    foreach ($caso in $casos) {
+        $id = New-IdUnico
+        $email = 'vinculo.' + $id + '@e2e.distrischool.com'
+        $r = Invoke-Api -Metodo POST -Caminho '/api/usuarios' -Corpo @{
+            nome = 'Vinculo E2E ' + $id; email = $email; senha = 'senha-e2e-' + $id; perfil = $caso.Perfil; referenciaId = $caso.Ref
+        }
+        if ($r.Status -eq 201 -and $r.Json.id) { $Ctx.UsuariosCriados.Add($r.Json.id) }
+        Test-Erro $r 409 ('POST /api/usuarios com ' + $caso.D)
+        $busca = Invoke-Api -Metodo GET -Caminho ('/api/usuarios?busca=' + [uri]::EscapeDataString($email))
+        Test-Condicao ($caso.D + ': nenhum usuario gravado') ((@(Get-Conteudo $busca)).Count -eq 0) (Get-Resumo $busca)
+    }
 }

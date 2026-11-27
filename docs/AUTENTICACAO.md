@@ -85,7 +85,10 @@ RESPONSAVEL) nos outros serviços, e vai no token. Para ALUNO e RESPONSAVEL, o g
 | `/api/notificacoes/**` | qualquer método; o `notificacao-service` filtra pelo dono do token |
 | `POST /api/auth/login`, `/api/auth/esqueci-senha`, `/api/auth/redefinir-senha` | livre |
 
-- **Token sem `referenciaId`** (ou com um valor que não é número): só notificações e login.
+- **Token sem `referenciaId`** (ou com um valor que não é número): só notificações e login. O
+  usuarios-service já não cria contas assim (PROFESSOR, ALUNO e RESPONSAVEL exigem um vínculo
+  positivo e ADMIN não pode ter vínculo; os dois casos respondem `409`), mas a regra continua no
+  gateway como defesa.
 - **Como o id é comparado**
   ([`LeituraPorPerfilAuthorizationManager`](../api-gateway/src/main/java/com/distrischool/api_gateway/config/LeituraPorPerfilAuthorizationManager.java)):
   o caminho, como chegou e sem decodificar, precisa casar **inteiro** com a rota, e o id precisa ser

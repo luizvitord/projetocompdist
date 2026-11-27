@@ -10,6 +10,7 @@ e coordenação.
 | Banco | `notificacao` (`DB_URL`, `DB_USERNAME`, `DB_PASSWORD`; padrão `jdbc:postgresql://localhost:15435/notificacao`) |
 | Kafka | `KAFKA_BOOTSTRAP_SERVERS` (padrão `localhost:9092`) |
 | JWT | `JWT_SECRET`, o mesmo do `usuarios-service` e do `api-gateway` |
+| Sessão | `USUARIOS_URL` (padrão `http://localhost:8083`): o CONNECT do WebSocket confere no usuarios-service se o token não foi revogado; sem acesso a ele, a conexão é recusada |
 | Swagger | `/notificacao/swagger-ui.html` e `/notificacao/v3/api-docs` |
 | WebSocket | `/ws` (STOMP) |
 | E-mail (SMTP) | `SPRING_MAIL_HOST` (padrão `localhost`), `SPRING_MAIL_PORT` (padrão `1025`), `MAIL_REMETENTE` (padrão `DistriSchool <nao-responda@distrischool.local>`) |

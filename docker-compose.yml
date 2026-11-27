@@ -188,6 +188,8 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       # Mesmo segredo do usuarios-service: este servico tambem valida o token (API REST e WebSocket)
       JWT_SECRET: distrischool-segredo-de-desenvolvimento-local
+      # Versao da sessao do usuario (token revogado), conferida no CONNECT do WebSocket
+      USUARIOS_URL: http://usuarios-service:8083
       # E-mail de redefinicao de senha pelo Mailpit (SMTP sem autenticacao)
       SPRING_MAIL_HOST: mailpit
       SPRING_MAIL_PORT: "1025"
