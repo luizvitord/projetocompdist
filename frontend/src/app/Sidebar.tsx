@@ -3,7 +3,7 @@ import { getSession } from '../services/session';
 
 const itensCoordenacao = [
   ['Visão geral', '/dashboard'], ['Alunos', '/alunos'], ['Turmas', '/turmas'], ['Disciplinas', '/disciplinas'],
-  ['Pessoas', '/pessoas'], ['Matrículas', '/matriculas'], ['Avaliações e notas', '/avaliacoes'], ['Frequência', '/frequencia']
+  ['Professores e Técnicos', '/pessoas'], ['Matrículas', '/matriculas'], ['Avaliações e notas', '/avaliacoes'], ['Frequência', '/frequencia']
 ];
 
 export function Sidebar() {
