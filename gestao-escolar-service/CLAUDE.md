@@ -272,13 +272,17 @@ Contrato do `schedule.updated`:
     { "disciplinaId": 3, "codigo": "MAT", "nome": "Matemática", "professorId": 7 }
   ],
   "acao": "ATUALIZADA",
-  "occurredAt": "2026-10-24T11:00:00Z"
+  "occurredAt": "2026-10-24T11:00:00Z",
+  "horarios": [
+    { "horarioId": 40, "disciplinaId": 3, "diaSemana": "SEGUNDA", "horaInicio": "07:00", "horaFim": "07:50", "sala": "Sala 2" }
+  ]
 }
 ```
 
 `acao`: `CRIADA`, `ATUALIZADA` ou `REMOVIDA`. `disciplinas` traz sempre a lista completa.
-`capacidade` e `professorId` podem ser `null`. Ignore campos desconhecidos (o produtor pode
-adicionar campos novos).
+`capacidade` e `professorId` podem ser `null`. `horarios` (grade de horários da turma) é
+opcional e este serviço não o usa. Ignore campos desconhecidos (o produtor pode adicionar campos
+novos; `ScheduleUpdatedDeserializacaoTest` confere).
 
 ### Publica
 
@@ -312,6 +316,9 @@ o texto vai como parâmetro da consulta e `%`/`_` digitados valem como texto. Im
 | `GET /api/alunos` | nome, número de matrícula, email |
 | `GET /api/matriculas` | nome e número de matrícula do aluno; código e nome da turma (`turma_replica`) |
 | `GET /api/avaliacoes` | descrição; código e nome da turma; nome da disciplina (`turma_disciplina_replica`) |
+
+`GET /api/avaliacoes` também aceita `dataInicio` e `dataFim` (AAAA-MM-DD, inclusive), usados pelo
+calendário escolar do portal para trazer as avaliações de um mês.
 
 ## Padrões de implementação
 

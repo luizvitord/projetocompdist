@@ -52,6 +52,7 @@ public class GatewayConfig {
                                 .or(path("/api/disciplinas/**"))
                                 .or(path("/api/professores/**"))
                                 .or(path("/api/tecnicos/**"))
+                                .or(path("/api/calendario/**"))
                                 .or(path("/administrativa/**")), http())
                 .before(uri(properties.administrativaUrl()))
                 .filter(resiliente("gestao-administrativa", resiliencia))

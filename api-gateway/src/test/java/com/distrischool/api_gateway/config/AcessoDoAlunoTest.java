@@ -106,6 +106,29 @@ class AcessoDoAlunoTest {
         }
     }
 
+    /** Class schedules and the school calendar have no personal data: any class, read only. */
+    @ParameterizedTest
+    @ValueSource(strings = {"ALUNO", "RESPONSAVEL"})
+    void readsAnyClassScheduleAndTheSchoolCalendar(String perfil) throws Exception {
+        String token = TestTokens.bearer(perfil, PROPRIO);
+
+        assertThat(status("/api/turmas/3/horarios", token)).isEqualTo(200);
+        assertThat(status("/api/turmas/99/horarios", token)).isEqualTo(200);
+        assertThat(status("/api/calendario/eventos?inicio=2026-11-01&fim=2026-11-30", token)).isEqualTo(200);
+        assertThat(status("/api/calendario/eventos?inicio=2026-11-01&fim=2026-11-30&turmaId=3", token)).isEqualTo(200);
+
+        for (String path : new String[] {"/api/turmas/3/horarios?alunoId=12", "/api/turmas/3/horarios/",
+                "/api/turmas/03/horarios", "/api/turmas/3/horarios/40", "/api/professores/7/horarios",
+                "/api/professores/7/relatorio", "/api/calendario/eventos/5",
+                "/api/calendario/eventos?inicio=2026-11-01&fim=2026-11-30&alunoId=12"}) {
+            assertForbidden(path, token);
+        }
+        assertThat(send("POST", "/api/turmas/3/horarios", token).statusCode()).isEqualTo(403);
+        assertThat(send("POST", "/api/calendario/eventos", token).statusCode()).isEqualTo(403);
+        // Conta sem vinculo: nada alem das notificacoes, como nas outras rotas
+        assertForbidden("/api/turmas/3/horarios", TestTokens.bearer(perfil));
+    }
+
     /** Variations of the student's own path or parameters that must not be read as id 12. */
     @ParameterizedTest
     @ValueSource(strings = {

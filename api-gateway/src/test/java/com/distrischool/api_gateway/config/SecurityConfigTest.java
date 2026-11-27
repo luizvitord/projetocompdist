@@ -182,6 +182,23 @@ class SecurityConfigTest {
     }
 
     @Test
+    void onlyAdminChangesTheScheduleAndTheCalendarButProfessorReadsThem() throws Exception {
+        String professor = TestTokens.bearer("PROFESSOR");
+        String admin = TestTokens.bearer("ADMIN");
+
+        for (String path : new String[] {"/api/turmas/3/horarios", "/api/professores/7/horarios",
+                "/api/professores/7/relatorio?formato=pdf", "/api/calendario/eventos?inicio=2026-11-01&fim=2026-11-30"}) {
+            assertThat(send("GET", path, professor)).as(path).isEqualTo(200);
+        }
+        assertThat(send("POST", "/api/turmas/3/horarios", professor)).isEqualTo(403);
+        assertThat(send("PUT", "/api/turmas/3/horarios/40", professor)).isEqualTo(403);
+        assertThat(send("POST", "/api/calendario/eventos", professor)).isEqualTo(403);
+        assertThat(send("DELETE", "/api/calendario/eventos/5", professor)).isEqualTo(403);
+        assertThat(send("POST", "/api/turmas/3/horarios", admin)).isEqualTo(200);
+        assertThat(send("POST", "/api/calendario/eventos", admin)).isEqualTo(200);
+    }
+
+    @Test
     void studentCannotChangeAnything() throws Exception {
         assertThat(send("POST", "/api/notas", TestTokens.bearer("ALUNO"))).isEqualTo(403);
         assertThat(send("PATCH", "/api/matriculas/4/status", TestTokens.bearer("ALUNO"))).isEqualTo(403);

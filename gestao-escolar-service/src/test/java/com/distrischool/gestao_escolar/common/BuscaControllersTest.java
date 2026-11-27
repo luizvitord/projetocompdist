@@ -53,7 +53,7 @@ class BuscaControllersTest {
     private void respostasVazias() {
         when(alunoService.buscar(any(), any(), any(), any(), any(Pageable.class))).thenReturn(Page.empty());
         when(matriculaService.buscar(any(), any(), any(), any(), any(), any(Pageable.class))).thenReturn(Page.empty());
-        when(avaliacaoService.buscar(any(), any(), any(), any(), any(Pageable.class))).thenReturn(Page.empty());
+        when(avaliacaoService.buscar(any(), any(), any(), any(), any(), any(), any(Pageable.class))).thenReturn(Page.empty());
     }
 
     @Test
@@ -88,7 +88,7 @@ class BuscaControllersTest {
                 .andExpect(status().isOk());
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
-        verify(avaliacaoService).buscar(eq(12L), eq(3L), eq(2), eq("avaliacao"), pageable.capture());
+        verify(avaliacaoService).buscar(eq(12L), eq(3L), eq(2), eq("avaliacao"), isNull(), isNull(), pageable.capture());
         assertThat(pageable.getValue().getSort())
                 .containsExactly(Sort.Order.desc("data"), Sort.Order.desc("id"));
     }
@@ -100,7 +100,7 @@ class BuscaControllersTest {
         mockMvc.perform(get("/api/avaliacoes")).andExpect(status().isOk());
 
         ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
-        verify(avaliacaoService).buscar(isNull(), isNull(), isNull(), isNull(), pageable.capture());
+        verify(avaliacaoService).buscar(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), pageable.capture());
         assertThat(pageable.getValue().getSort()).containsExactly(Sort.Order.asc("data"));
     }
 

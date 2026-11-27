@@ -9,6 +9,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 
@@ -41,7 +42,10 @@ class ScheduleUpdatedEventContractTest {
 
         assertThat(json.propertyNames()).containsExactlyInAnyOrder(
                 "turmaId", "codigo", "nome", "anoLetivo", "turno", "capacidade",
-                "disciplinas", "acao", "occurredAt");
+                "disciplinas", "acao", "occurredAt", "horarios");
+        // Sem grade: lista vazia (campo opcional para os consumidores)
+        assertThat(json.get("horarios").isArray()).isTrue();
+        assertThat(json.get("horarios")).isEmpty();
         assertThat(json.get("turmaId").asLong()).isEqualTo(12L);
         assertThat(json.get("codigo").asString()).isEqualTo("9A-2026");
         assertThat(json.get("nome").asString()).isEqualTo("9º Ano A");
@@ -84,5 +88,23 @@ class ScheduleUpdatedEventContractTest {
         assertThat(json.get("disciplinas").isArray()).isTrue();
         assertThat(json.get("disciplinas")).isEmpty();
         assertThat(json.get("acao").asString()).isEqualTo("REMOVIDA");
+    }
+
+    @Test
+    void horariosDaGradeComDiaEHorasNoFormatoHHmm() {
+        ScheduleUpdatedEvent evento = new ScheduleUpdatedEvent(
+                12L, "9A-2026", "9º Ano A", 2026, "MANHA", 35,
+                List.of(new DisciplinaOfertada(3L, "MAT", "Matemática", 7L)),
+                Acao.ATUALIZADA, Instant.parse("2026-10-24T11:00:00Z"),
+                List.of(new ScheduleUpdatedEvent.HorarioGrade(40L, 3L, "SEGUNDA", LocalTime.of(7, 0), LocalTime.of(7, 50), null)));
+
+        JsonNode horario = serializar(evento).get("horarios").get(0);
+
+        assertThat(horario.propertyNames()).containsExactlyInAnyOrder(
+                "horarioId", "disciplinaId", "diaSemana", "horaInicio", "horaFim", "sala");
+        assertThat(horario.get("diaSemana").asString()).isEqualTo("SEGUNDA");
+        assertThat(horario.get("horaInicio").asString()).isEqualTo("07:00");
+        assertThat(horario.get("horaFim").asString()).isEqualTo("07:50");
+        assertThat(horario.get("sala").isNull()).isTrue();
     }
 }

@@ -15,6 +15,7 @@
       recuperacao-senha  Esqueci minha senha: e-mail no Mailpit, redefinicao, uso unico do token
       infra            Health e readiness, Swagger pelo gateway, Prometheus e Grafana
       administrativa   Disciplinas, professores, tecnicos e turmas; replica no gestao-escolar
+      horarios         Grade de horarios, conflitos (409), agenda e relatorio do professor, calendario
       alunos           Alunos (CRUD, filtros, numero de matricula)
       matriculas       Transicoes de status, capacidade, transferencia
       frequencia       Chamadas, relatorio por turma e frequencia por aluno
@@ -115,7 +116,7 @@ $Ctx = @{
 }
 
 $PastaModulos = Join-Path $PSScriptRoot 'e2e'
-foreach ($modulo in @('Nucleo', 'Http', 'Docker', 'Dados', 'Stomp', 'SecaoLogin', 'SecaoPerfis', 'SecaoRecuperacaoSenha', 'SecaoInfra', 'SecaoAdministrativa', 'SecaoEscolar', 'SecaoBusca', 'SecaoFluxo', 'SecaoNotificacoes',
+foreach ($modulo in @('Nucleo', 'Http', 'Docker', 'Dados', 'Stomp', 'SecaoLogin', 'SecaoPerfis', 'SecaoRecuperacaoSenha', 'SecaoInfra', 'SecaoAdministrativa', 'SecaoHorarios', 'SecaoEscolar', 'SecaoBusca', 'SecaoFluxo', 'SecaoNotificacoes',
                       'SecaoResiliencia', 'SecaoRateLimit')) {
     . (Join-Path $PastaModulos ($modulo + '.ps1'))
 }
@@ -127,6 +128,7 @@ $Catalogo = @(
     @{ Id = 'recuperacao-senha';          Nome = 'Recuperacao de senha por e-mail';                   Funcao = 'Invoke-SecaoRecuperacaoSenha';          ParaContainers = $false }
     @{ Id = 'infra';                      Nome = 'Infraestrutura e observabilidade';                  Funcao = 'Invoke-SecaoInfra';                     ParaContainers = $false }
     @{ Id = 'administrativa';             Nome = 'Gestao administrativa';                             Funcao = 'Invoke-SecaoAdministrativa';            ParaContainers = $false }
+    @{ Id = 'horarios';                   Nome = 'Grade de horarios e calendario';                    Funcao = 'Invoke-SecaoHorarios';                  ParaContainers = $false }
     @{ Id = 'alunos';                     Nome = 'Alunos';                                            Funcao = 'Invoke-SecaoAlunos';                    ParaContainers = $false }
     @{ Id = 'matriculas';                 Nome = 'Matriculas';                                        Funcao = 'Invoke-SecaoMatriculas';                ParaContainers = $false }
     @{ Id = 'frequencia';                 Nome = 'Frequencia';                                        Funcao = 'Invoke-SecaoFrequencia';                ParaContainers = $false }

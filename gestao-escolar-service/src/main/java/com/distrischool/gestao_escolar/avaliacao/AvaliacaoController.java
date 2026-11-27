@@ -8,6 +8,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -48,8 +50,12 @@ public class AvaliacaoController {
             @RequestParam(required = false) Integer bimestre,
             @RequestParam(required = false)
             @Size(max = BuscaTexto.TAMANHO_MAXIMO, message = BuscaTexto.MENSAGEM_TAMANHO) String busca,
+            // Período (inclusive), usado pelo calendário escolar
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dataInicio,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dataFim,
             @PageableDefault(size = 20, sort = "data", direction = Sort.Direction.ASC) Pageable pageable) {
-        return new PagedModel<>(avaliacaoService.buscar(turmaId, disciplinaId, bimestre, busca, pageable));
+        return new PagedModel<>(avaliacaoService.buscar(turmaId, disciplinaId, bimestre, busca, dataInicio, dataFim,
+                pageable));
     }
 
     @GetMapping("/{id}")

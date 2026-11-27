@@ -96,7 +96,7 @@ class AvaliacaoControllerTest {
 
     @Test
     void listaComFiltros() throws Exception {
-        when(avaliacaoService.buscar(eq(12L), eq(3L), eq(1), isNull(), any(Pageable.class)))
+        when(avaliacaoService.buscar(eq(12L), eq(3L), eq(1), isNull(), isNull(), isNull(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(resposta()), PageRequest.of(0, 20), 1));
 
         mockMvc.perform(get("/api/avaliacoes").param("turmaId", "12").param("disciplinaId", "3").param("bimestre", "1"))

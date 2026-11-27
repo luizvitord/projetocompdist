@@ -113,7 +113,9 @@ Atualize os testes existentes de turma e crie testes para disciplinas.
 
 ### Gestão de Professores
 - Implementado: cadastro, edição, consulta e listagem (sem exclusão); atribuição a turmas
-- Pendente: visualização de horários, relatórios de desempenho, logs de auditoria
+- Implementado: agenda semanal (`GET /api/professores/{id}/horarios`) e relatório de carga
+  horária (`GET /api/professores/{id}/relatorio?formato=json|csv|pdf`)
+- Pendente: relatórios de desempenho, logs de auditoria
 
 ### Gestão de Técnicos Administrativos
 - Implementado: CRUD completo com exclusão lógica e evento `staff.created`
@@ -122,8 +124,27 @@ Atualize os testes existentes de turma e crie testes para disciplinas.
 - Implementado: CRUD de turmas, atribuição de professores, capacidade; disciplinas e oferta
   de disciplinas por turma (nesta tarefa)
 - `GET /api/turmas` filtra por `anoLetivo`, `turno`, `professorId` e `busca` (veja abaixo)
-- Pendente: horários de aula, calendário escolar, feriados, detecção de conflitos de horário,
-  importação via Excel
+- Implementado: grade de horários (`/api/turmas/{id}/horarios`, pacote `horario/`, migration V7)
+  com detecção de conflitos e calendário escolar (`/api/calendario/eventos`, pacote `calendario/`)
+- Pendente: importação via Excel
+
+### Grade de horários e conflitos
+
+- `horario_aula` pertence a uma oferta (`turma_disciplina`); o professor da aula é sempre o da
+  oferta. Retirar a oferta ou excluir a turma remove os horários.
+- Conflito (409 com quem conflita, ex.: "O professor João já tem aula de Matemática na turma 1A
+  na segunda, 07:00–08:00"): mesmo dia e `inicioA < fimB && fimA > inicioB` (encostar não conta),
+  na mesma turma, no mesmo professor (em qualquer turma do mesmo ano letivo) e na mesma sala (sem
+  diferenciar maiúsculas, mesmo ano letivo). A regra fica em `RegrasHorario`; as consultas trazem
+  só os horários do dia.
+- Trocar o professor de uma oferta (`PUT /api/turmas/{id}/disciplinas/{disciplinaId}`) confere
+  antes a grade do novo professor.
+- Concorrência: cada alteração bloqueia, na transação e nesta ordem, a turma e o professor
+  (`SELECT ... FOR UPDATE`) e a sala (`pg_advisory_xact_lock`), em `BloqueiosGrade`.
+  `HorarioConcorrenciaTest` prova que o segundo cadastro espera o primeiro e recebe 409.
+- Toda alteração da grade publica `schedule.updated` com o campo `horarios`.
+- CSV e PDF dos relatórios no pacote `relatorio/` (`CsvWriter`: UTF-8 com BOM, `;`, proteção
+  contra fórmula; `PdfTabela`: OpenPDF 3.0.5, cabeçalho repetido e "Página N de M").
 
 
 ### Parâmetro `busca` das listagens
@@ -183,7 +204,10 @@ renomear campos quebra o outro serviço.
     { "disciplinaId": 3, "codigo": "MAT", "nome": "Matemática", "professorId": 7 }
   ],
   "acao": "ATUALIZADA",
-  "occurredAt": "2026-10-24T11:00:00Z"
+  "occurredAt": "2026-10-24T11:00:00Z",
+  "horarios": [
+    { "horarioId": 40, "disciplinaId": 3, "diaSemana": "SEGUNDA", "horaInicio": "07:00", "horaFim": "07:50", "sala": "Sala 2" }
+  ]
 }
 ```
 
@@ -191,6 +215,8 @@ renomear campos quebra o outro serviço.
   estado da turma.
 - `capacidade` e `professorId` podem ser `null`.
 - `disciplinas` traz sempre a lista completa e atual de ofertas da turma (não um delta).
+- `horarios` (acrescentado depois, opcional para os consumidores) traz a grade completa da turma,
+  na ordem da semana; `sala` pode ser `null`; horas em `HH:mm`.
 - Chave da mensagem: `turmaId` como string. JSON sem cabeçalhos de tipo Java.
 
 ## Padrões de implementação

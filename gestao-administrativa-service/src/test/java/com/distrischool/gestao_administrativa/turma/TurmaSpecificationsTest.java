@@ -21,7 +21,7 @@ class TurmaSpecificationsTest extends PostgresJpaTest {
     @BeforeEach
     void dados() {
         // buscar() usa só o repositório
-        service = new TurmaService(repository, null, null, evento -> { });
+        service = new TurmaService(repository, null, null, evento -> { }, null, null, null, null);
         salvar("9A-2026", "9º Ano A", 2026, Turno.MANHA);
         salvar("9B-2026", "9º Ano B", 2026, Turno.TARDE);
         salvar("1EM-2026", "1ª Série Médio", 2026, Turno.MANHA);

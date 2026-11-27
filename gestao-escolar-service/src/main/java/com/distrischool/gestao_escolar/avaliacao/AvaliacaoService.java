@@ -51,7 +51,24 @@ public class AvaliacaoService {
     @Transactional(readOnly = true)
     public Page<AvaliacaoResponse> buscar(Long turmaId, Long disciplinaId, Integer bimestre, String busca,
                                           Pageable pageable) {
+        return buscar(turmaId, disciplinaId, bimestre, busca, null, null, pageable);
+    }
+
+    /**
+     * Listagem com os filtros combinados (E). {@code dataInicio} e {@code dataFim} (inclusive) limitam a
+     * data da avaliação: o calendário escolar pede as avaliações de um mês.
+     */
+    @Transactional(readOnly = true)
+    public Page<AvaliacaoResponse> buscar(Long turmaId, Long disciplinaId, Integer bimestre, String busca,
+                                          java.time.LocalDate dataInicio, java.time.LocalDate dataFim,
+                                          Pageable pageable) {
         Specification<Avaliacao> spec = Specification.unrestricted();
+        if (dataInicio != null) {
+            spec = spec.and(AvaliacaoSpecifications.dataDesde(dataInicio));
+        }
+        if (dataFim != null) {
+            spec = spec.and(AvaliacaoSpecifications.dataAte(dataFim));
+        }
         if (turmaId != null) {
             spec = spec.and(AvaliacaoSpecifications.turmaIgual(turmaId));
         }

@@ -42,7 +42,15 @@ beforeEach(() => {
       situacao: 'EM_ANDAMENTO',
       disciplinas: [{ nome: `Matemática ${new URL(request.url).searchParams.get('anoLetivo')}`, mediaAnual: 8.5, situacao: 'APROVADO' }]
     })),
-    http.get('/api/frequencias/alunos/12', () => HttpResponse.json({ geral: { percentual: 92.5, abaixoDoMinimo: false } }))
+    http.get('/api/frequencias/alunos/12', () => HttpResponse.json({ geral: { percentual: 92.5, abaixoDoMinimo: false } })),
+    http.get('/api/turmas/3/horarios', () => HttpResponse.json([{
+      id: 40, turmaId: 3, turmaCodigo: '9A', turmaNome: '9º Ano A', disciplinaId: 5, disciplinaCodigo: 'MAT', disciplinaNome: 'Matemática',
+      professorId: 7, professorNome: 'João Prado', diaSemana: 'SEGUNDA', horaInicio: '07:00', horaFim: '07:50', sala: 'Sala 2'
+    }])),
+    http.get('/api/calendario/eventos', () => HttpResponse.json([{
+      id: 1, titulo: 'Reunião de pais', descricao: null, tipo: 'REUNIAO', dataInicio: `${atual}-01-01`, dataFim: `${atual}-12-31`,
+      turmaId: 3, turmaCodigo: '9A', turmaNome: '9º Ano A'
+    }]))
   );
 });
 
@@ -85,7 +93,19 @@ describe('PortalPage', () => {
     expect(pedidosDeDados()).toEqual(expect.arrayContaining([
       '/api/alunos/12', '/api/matriculas?alunoId=12&size=100',
       `/api/alunos/12/boletim?anoLetivo=${atual}`, `/api/frequencias/alunos/12?anoLetivo=${atual}`]));
-    expect(pedidosDeDados().every((pedido) => /^\/api\/(alunos\/12(\/boletim)?\?|alunos\/12$|matriculas\?alunoId=12&|frequencias\/alunos\/12\?)/.test(pedido))).toBe(true);
+    // Além dos dados do aluno, só a grade e o calendário da turma dele (sem dados pessoais)
+    expect(pedidosDeDados().every((pedido) => /^\/api\/(alunos\/12(\/boletim)?\?|alunos\/12$|matriculas\?alunoId=12&|frequencias\/alunos\/12\?|turmas\/3\/horarios$|calendario\/eventos\?inicio=[\d-]+&fim=[\d-]+&turmaId=3$)/.test(pedido))).toBe(true);
+  });
+
+  it("shows the class schedule and the calendar of the student's class", async () => {
+    login('ALUNO', 12);
+    renderAt('/portal');
+
+    expect(await screen.findByRole('heading', { name: 'Grade de horários' })).toBeVisible();
+    expect((await screen.findAllByLabelText('Matemática, Segunda 07:00–07:50')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('João Prado · Sala 2').length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { name: 'Calendário' })).toBeVisible();
+    expect((await screen.findAllByText('Reunião de pais (9A)')).length).toBeGreaterThan(0);
   });
 
   it('switches the school year using the enrollments of the student', async () => {

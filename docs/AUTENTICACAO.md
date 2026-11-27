@@ -67,6 +67,8 @@ recusa a conexão. Depois de conectado, o cliente só consegue assinar a própri
 | Demais alterações (alunos, turmas, matrículas, professores...) | ✔ | | | |
 | Administração de usuários (`/api/usuarios`) | ✔ | | | |
 | Notificações do próprio usuário (`/api/notificacoes/**`, todos os métodos) | ✔ | ✔ | ✔ | ✔ |
+| Grade de horários e calendário: consulta | ✔ | ✔ | grade de qualquer turma e calendário | grade de qualquer turma e calendário |
+| Grade de horários e calendário: alteração (`POST`/`PUT`/`DELETE`) | ✔ | | | |
 
 As regras ficam em [`SecurityConfig`](../api-gateway/src/main/java/com/distrischool/api_gateway/config/SecurityConfig.java).
 
@@ -82,6 +84,8 @@ RESPONSAVEL) nos outros serviços, e vai no token. Para ALUNO e RESPONSAVEL, o g
 | `GET /api/alunos/{id}/boletim` | `{id}` == `referenciaId` |
 | `GET /api/frequencias/alunos/{id}` | `{id}` == `referenciaId` |
 | `GET /api/matriculas` | parâmetro `alunoId` presente uma única vez e igual a `referenciaId`; além dele, só `anoLetivo`, `status` e a paginação (`page`, `size`, `sort`) |
+| `GET /api/turmas/{id}/horarios` | qualquer turma, sem parâmetros (a grade não tem dado pessoal; o portal mostra a da turma do aluno) |
+| `GET /api/calendario/eventos` | só os parâmetros `inicio`, `fim` e `turmaId` |
 | `/api/notificacoes/**` | qualquer método; o `notificacao-service` filtra pelo dono do token |
 | `POST /api/auth/login`, `/api/auth/esqueci-senha`, `/api/auth/redefinir-senha` | livre |
 

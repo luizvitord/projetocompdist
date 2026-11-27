@@ -20,7 +20,8 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>ADMIN e PROFESSOR: qualquer consulta.</li>
  *   <li>ALUNO e RESPONSAVEL: só os dados do aluno ligado à conta (claim {@code referenciaId}),
- *       numa lista fechada de rotas. Todo o resto é negado.</li>
+ *       numa lista fechada de rotas, mais a grade de horários de qualquer turma e o calendário
+ *       escolar (sem dados pessoais; o portal mostra os da turma do aluno). Todo o resto é negado.</li>
  *   <li>Qualquer outro perfil (ou token sem perfil): negado.</li>
  * </ul>
  * O id do caminho é comparado como número inteiro exato, no caminho como chegou
@@ -44,6 +45,12 @@ final class LeituraPorPerfilAuthorizationManager implements AuthorizationManager
             Pattern.compile("/api/frequencias/alunos/" + ID),
     };
 
+    /** Grade de horários de uma turma (qualquer uma: não tem dado pessoal), sem parâmetros. */
+    private static final Pattern GRADE_DA_TURMA = Pattern.compile("/api/turmas/" + ID + "/horarios");
+    /** Calendário escolar: eventos do período, da escola e de uma turma. */
+    private static final String CALENDARIO = "/api/calendario/eventos";
+    private static final Set<String> PARAMETROS_CALENDARIO = Set.of("inicio", "fim", "turmaId");
+
     private static final String MATRICULAS = "/api/matriculas";
     private static final String ALUNO_ID = "alunoId";
     /**
@@ -65,7 +72,7 @@ final class LeituraPorPerfilAuthorizationManager implements AuthorizationManager
         }
         if ("ALUNO".equals(perfil) || "RESPONSAVEL".equals(perfil)) {
             Long alunoId = referenciaId(token.getToken().getClaim("referenciaId"));
-            return new AuthorizationDecision(alunoId != null && dadosDoAluno(contexto.getRequest(), alunoId));
+            return new AuthorizationDecision(alunoId != null && permitidoAoAluno(contexto.getRequest(), alunoId));
         }
         return NEGADO;
     }
@@ -81,8 +88,14 @@ final class LeituraPorPerfilAuthorizationManager implements AuthorizationManager
         return null;
     }
 
-    private static boolean dadosDoAluno(HttpServletRequest request, long alunoId) {
+    private static boolean permitidoAoAluno(HttpServletRequest request, long alunoId) {
         String caminho = request.getRequestURI().substring(request.getContextPath().length());
+        if (GRADE_DA_TURMA.matcher(caminho).matches()) {
+            return request.getParameterMap().isEmpty();
+        }
+        if (CALENDARIO.equals(caminho)) {
+            return PARAMETROS_CALENDARIO.containsAll(request.getParameterMap().keySet());
+        }
         for (Pattern rota : ROTAS_DO_ALUNO) {
             Matcher casamento = rota.matcher(caminho);
             if (casamento.matches()) {

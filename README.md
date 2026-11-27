@@ -37,6 +37,22 @@ quebraria o `scripts/e2e.ps1`), peça a redefinição para o e-mail dela, abra o
 `http://localhost:8025`, clique no link do e-mail, defina a nova senha e entre com ela.
 Detalhes e o risco aceito do token no Kafka em [usuarios-service/README.md](usuarios-service/README.md).
 
+## Grade de horários, agenda do professor e calendário
+
+- **Grade da turma**: no detalhe da turma, aba **Grade de horários** (dias × horários). A
+  coordenação inclui e edita aulas clicando na grade; um conflito de turma, de professor (em outra
+  turma do mesmo ano) ou de sala é recusado com a mensagem de quem conflita, no próprio formulário.
+- **Professor**: em **Professores e Técnicos**, "Agenda e relatório" abre a agenda semanal e a carga
+  horária (aulas por semana e horas), com exportação em CSV e PDF.
+- **Calendário** (menu lateral): visão mensal com feriados, recessos, reuniões, eventos e
+  início/fim de bimestre, mais as avaliações do mês, com cores por tipo e filtro por turma. A
+  coordenação cria, edita e remove eventos.
+- **Portal**: o aluno e o responsável veem a grade e o calendário da turma do aluno.
+
+Para demonstrar: crie duas turmas com a mesma disciplina e o mesmo professor, inclua uma aula na
+segunda às 07:00 numa delas e tente a mesma hora na outra (409). Regras e endpoints em
+[gestao-administrativa-service/CLAUDE.md](gestao-administrativa-service/CLAUDE.md#grade-de-horários-e-conflitos).
+
 ## Portal do aluno e do responsável
 
 Usuários `ALUNO` e `RESPONSAVEL` entram pelo mesmo login e vão para `/portal`: dados do aluno ligado à conta, seletor de ano letivo (pelas matrículas dele), boletim, frequência e a central de notificações. Eles não veem a navegação da coordenação, e as URLs dela redirecionam para o portal. O gateway só deixa esses perfis lerem o aluno cujo id é o `referenciaId` do token; todo o resto responde `403` ([regras](docs/AUTENTICACAO.md#aluno-e-responsavel-só-o-aluno-ligado-à-conta)).

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BoletimPanel } from '../alunos/BoletimPanel';
 import { FrequenciaAlunoPanel } from '../alunos/FrequenciaAlunoPanel';
+import { GradeECalendarioDoAluno } from './GradeECalendarioDoAluno';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { api } from '../../services/http';
@@ -9,11 +10,18 @@ import { getSession } from '../../services/session';
 import type { Aluno } from '../../types/aluno';
 import type { Matricula } from '../../types/escolar';
 
-type Dados = { aluno: Aluno; anos: number[] };
+type Dados = { aluno: Aluno; anos: number[]; matriculas: Matricula[] };
 
 /** Anos letivos das matrículas, do mais recente para o mais antigo, sem repetir. */
 function anosLetivos(matriculas: Matricula[]): number[] {
   return [...new Set(matriculas.map((matricula) => matricula.anoLetivo))].sort((a, b) => b - a);
+}
+
+/** Turma do aluno no ano: a matrícula ATIVA; sem ela, a mais recente do ano. */
+function turmaDoAno(matriculas: Matricula[], ano: number | null): number | null {
+  const doAno = matriculas.filter((matricula) => matricula.anoLetivo === ano);
+  const ativa = doAno.find((matricula) => matricula.status === 'ATIVA');
+  return (ativa ?? [...doAno].sort((a, b) => b.id - a.id)[0])?.turmaId ?? null;
 }
 
 /** Ano inicial do seletor: o ano corrente, se o aluno tiver matrícula nele; senão, o mais recente. */
@@ -43,7 +51,7 @@ export function PortalPage() {
       api.get<SpringPagedModel<Matricula>>('/matriculas', { query: { alunoId, size: 100 } })
     ]).then(([aluno, matriculas]) => {
       const anos = anosLetivos(matriculas.content ?? []);
-      setDados({ aluno, anos });
+      setDados({ aluno, anos, matriculas: matriculas.content ?? [] });
       setAno(anoInicial(anos));
       setState('ready');
     }).catch(() => setState('error'));
@@ -93,6 +101,9 @@ export function PortalPage() {
             <Card><BoletimPanel alunoId={String(alunoId)} anoLetivo={ano} titulo={`${textos.boletim} (${ano})`} /></Card>
             <Card><FrequenciaAlunoPanel alunoId={String(alunoId)} anoLetivo={ano} titulo={`${textos.frequencia} (${ano})`} /></Card>
           </div>
+          {turmaDoAno(dados.matriculas, ano) !== null
+            ? <div className="grid gap-5 lg:grid-cols-2"><GradeECalendarioDoAluno key={turmaDoAno(dados.matriculas, ano)} turmaId={turmaDoAno(dados.matriculas, ano) as number} /></div>
+            : null}
         </>}
     </> : null}
   </section>;

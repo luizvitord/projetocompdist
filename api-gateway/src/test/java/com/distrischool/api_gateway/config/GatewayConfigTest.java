@@ -50,6 +50,8 @@ class GatewayConfigTest {
         administrativa = upstream();
         administrativa.createContext("/api/turmas", exchange -> respond(exchange, 200,
                 exchange.getRequestURI().getPath() + "?" + exchange.getRequestURI().getQuery()));
+        administrativa.createContext("/api/calendario", exchange -> respond(exchange, 200,
+                "administrativa " + exchange.getRequestURI().getPath() + "?" + exchange.getRequestURI().getQuery()));
         administrativa.start();
 
         usuarios = upstream();
@@ -90,6 +92,17 @@ class GatewayConfigTest {
 
         assertThat(response.statusCode()).isEqualTo(HttpStatus.OK.value());
         assertThat(response.body()).isEqualTo("/api/alunos/7/boletim?anoLetivo=2026");
+    }
+
+    @Test
+    void routesCalendarAndClassScheduleToAdministrativa() throws Exception {
+        HttpResponse<String> calendario = request("/api/calendario/eventos?inicio=2026-11-01&fim=2026-11-30",
+                HttpRequest.Builder::GET);
+        HttpResponse<String> grade = request("/api/turmas/3/horarios", HttpRequest.Builder::GET);
+
+        assertThat(calendario.statusCode()).isEqualTo(HttpStatus.OK.value());
+        assertThat(calendario.body()).isEqualTo("administrativa /api/calendario/eventos?inicio=2026-11-01&fim=2026-11-30");
+        assertThat(grade.body()).isEqualTo("/api/turmas/3/horarios?null");
     }
 
     @Test

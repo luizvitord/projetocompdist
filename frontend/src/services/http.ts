@@ -124,7 +124,11 @@ async function attempt(method: string, path: string, url: string, body: unknown,
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+/**
+ * Envia a requisição com as regras comuns (token, timeout, novas tentativas só para GET, 401 volta ao
+ * login) e devolve a resposta de sucesso; um erro HTTP vira ApiProblem.
+ */
+async function send(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<Response> {
   const url = pathWithQuery(path, options?.query);
   // POST, PUT, PATCH e DELETE nunca são reenviados: a primeira tentativa pode ter sido processada
   const retries = method === 'GET' ? MAX_RETRIES : 0;
@@ -162,8 +166,35 @@ async function request<T>(method: string, path: string, body?: unknown, options?
     if (response.status === 429) payload = { ...payload, detail: tooManyRequestsMessage(retryAfterMs(response)) };
     throw toApiProblem(payload, response.status);
   }
+  return response;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  const response = await send(method, path, body, options);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
+}
+
+export type Arquivo = { blob: Blob; nomeArquivo: string };
+
+/**
+ * Nome do arquivo do Content-Disposition: o filename* (RFC 5987, UTF-8) tem preferência sobre o
+ * filename simples.
+ */
+export function nomeDoArquivo(contentDisposition: string | null, padrao = 'arquivo'): string {
+  if (!contentDisposition) return padrao;
+  const estendido = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(contentDisposition);
+  if (estendido) {
+    try { return decodeURIComponent(estendido[1].trim()); } catch { /* usa o filename simples */ }
+  }
+  const simples = /filename\s*=\s*"([^"]*)"/i.exec(contentDisposition) ?? /filename\s*=\s*([^;]+)/i.exec(contentDisposition);
+  return simples ? simples[1].trim() : padrao;
+}
+
+/** GET de um arquivo (CSV, PDF): o token vai no cabeçalho, então um link simples não serviria. */
+async function download(path: string, options?: RequestOptions): Promise<Arquivo> {
+  const response = await send('GET', path, undefined, options);
+  return { blob: await response.blob(), nomeArquivo: nomeDoArquivo(response.headers.get('Content-Disposition')) };
 }
 
 export const api = {
@@ -171,7 +202,8 @@ export const api = {
   post: <T>(path: string, body: unknown, options?: RequestOptions) => request<T>('POST', path, body, options),
   put: <T>(path: string, body: unknown, options?: RequestOptions) => request<T>('PUT', path, body, options),
   patch: <T>(path: string, body: unknown, options?: RequestOptions) => request<T>('PATCH', path, body, options),
-  delete: <T>(path: string, options?: RequestOptions) => request<T>('DELETE', path, undefined, options)
+  delete: <T>(path: string, options?: RequestOptions) => request<T>('DELETE', path, undefined, options),
+  download: (path: string, options?: Pick<RequestOptions, 'query' | 'signal'>) => download(path, options)
 };
 
 export function isApiProblem(error: unknown): error is ApiProblem {

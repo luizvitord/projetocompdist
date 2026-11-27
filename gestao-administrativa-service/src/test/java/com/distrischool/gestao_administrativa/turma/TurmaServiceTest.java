@@ -8,6 +8,9 @@ import com.distrischool.gestao_administrativa.disciplina.DisciplinaService;
 import com.distrischool.gestao_administrativa.event.ScheduleUpdatedEvent;
 import com.distrischool.gestao_administrativa.event.ScheduleUpdatedEvent.Acao;
 import com.distrischool.gestao_administrativa.event.TeacherAssignedEvent;
+import com.distrischool.gestao_administrativa.horario.BloqueiosGrade;
+import com.distrischool.gestao_administrativa.horario.HorarioAulaRepository;
+import com.distrischool.gestao_administrativa.horario.VerificadorConflitos;
 import com.distrischool.gestao_administrativa.professor.Professor;
 import com.distrischool.gestao_administrativa.professor.ProfessorService;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,7 +25,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeast;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -35,6 +40,8 @@ class TurmaServiceTest {
     private ProfessorService professorService;
     private DisciplinaService disciplinaService;
     private ApplicationEventPublisher eventPublisher;
+    private VerificadorConflitos verificador;
+    private BloqueiosGrade bloqueios;
     private TurmaService turmaService;
 
     private Turma turma;
@@ -47,7 +54,12 @@ class TurmaServiceTest {
         professorService = mock(ProfessorService.class);
         disciplinaService = mock(DisciplinaService.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
-        turmaService = new TurmaService(turmaRepository, professorService, disciplinaService, eventPublisher);
+        verificador = mock(VerificadorConflitos.class);
+        bloqueios = mock(BloqueiosGrade.class);
+        // Sem horários: a grade de cada turma vem vazia no schedule.updated
+        turmaService = new TurmaService(turmaRepository, professorService, disciplinaService, eventPublisher,
+                new MontadorScheduleUpdated(mock(HorarioAulaRepository.class)), verificador, bloqueios,
+                mock(HorarioAulaRepository.class));
 
         turma = new Turma();
         turma.setId(12L);
@@ -60,6 +72,7 @@ class TurmaServiceTest {
         carlos = professor(7L, "Carlos Lima");
 
         when(turmaRepository.findById(12L)).thenReturn(Optional.of(turma));
+        when(bloqueios.turma(12L)).thenReturn(turma);
         when(disciplinaService.obter(3L)).thenReturn(matematica);
         when(professorService.obter(7L)).thenReturn(carlos);
     }
@@ -107,6 +120,32 @@ class TurmaServiceTest {
         assertThat(turma.getDisciplinas()).hasSize(1);
         assertThat(resposta.disciplinas()).singleElement()
                 .extracting(TurmaResponse.DisciplinaOfertada::professorNome).isEqualTo("Marina Reis");
+    }
+
+    @Test
+    void trocaDeProfessorConfereAGradeDoNovoProfessorAntesDeAceitar() {
+        turmaService.ofertarDisciplina(12L, 3L, 7L);
+        Professor marina = professor(8L, "Marina Reis");
+        when(professorService.obter(8L)).thenReturn(marina);
+        clearInvocations(eventPublisher);
+        doThrow(new RegraNegocioException("O professor Marina Reis já tem aula de Física na turma 1B na segunda, 07:00–08:00"))
+                .when(verificador).verificarTrocaDeProfessor(any(), eq(marina));
+
+        assertThatThrownBy(() -> turmaService.ofertarDisciplina(12L, 3L, 8L))
+                .isInstanceOf(RegraNegocioException.class)
+                .hasMessageContaining("Marina Reis");
+
+        verify(bloqueios).professor(marina);
+        assertThat(turma.getDisciplinas()).singleElement()
+                .satisfies(td -> assertThat(td.getProfessor().getId()).isEqualTo(7L));
+        assertThat(scheduleUpdatedPublicados()).isEmpty();
+    }
+
+    @Test
+    void novaOfertaNaoTemHorariosParaConferir() {
+        turmaService.ofertarDisciplina(12L, 3L, 7L);
+
+        verify(verificador, never()).verificarTrocaDeProfessor(any(), any());
     }
 
     @Test

@@ -15,6 +15,8 @@ import { TurmasPage } from '../features/turmas/TurmasPage';
 import { TurmaDetailPage } from '../features/turmas/TurmaDetailPage';
 import { DisciplinasPage } from '../features/disciplinas/DisciplinasPage';
 import { PessoasPage } from '../features/pessoas/PessoasPage';
+import { ProfessorDetailPage } from '../features/professores/ProfessorDetailPage';
+import { CalendarioPage } from '../features/calendario/CalendarioPage';
 import { MatriculasPage } from '../features/matriculas/MatriculasPage';
 import { AvaliacoesPage } from '../features/avaliacoes/AvaliacoesPage';
 import { FrequenciaPage } from '../features/frequencia/FrequenciaPage';
@@ -30,6 +32,8 @@ const coordenacaoRoutes: RouteObject[] = [
   { path: '/turmas/:id', element: <TurmaDetailPage /> },
   { path: '/disciplinas', element: <DisciplinasPage /> },
   { path: '/pessoas', element: <PessoasPage /> },
+  { path: '/professores/:id', element: <ProfessorDetailPage /> },
+  { path: '/calendario', element: <CalendarioPage /> },
   { path: '/matriculas', element: <MatriculasPage /> },
   { path: '/avaliacoes', element: <AvaliacoesPage /> },
   { path: '/frequencia', element: <FrequenciaPage /> },

@@ -67,6 +67,21 @@ class AvaliacaoSpecificationsTest extends PostgresJpaTest {
     }
 
     @Test
+    void periodoDoCalendarioIncluiAsDuasPontasECombinaComATurma() {
+        // Datas do fixture: 01/03 (bimestre 1), 02/03 (2) e 04/03 (4)
+        assertThat(periodo(null, "2026-03-02", "2026-03-03")).containsExactly("Trabalho de pesquisa");
+        assertThat(periodo(null, "2026-03-01", "2026-03-01")).containsExactly("Avaliação Teste");
+        assertThat(periodo(null, "2026-03-01", "2026-03-31")).hasSize(3);
+        assertThat(periodo(3L, "2026-03-01", "2026-03-31")).containsExactly("Prova final");
+        assertThat(periodo(null, "2026-04-01", "2026-04-30")).isEmpty();
+    }
+
+    private List<String> periodo(Long turmaId, String inicio, String fim) {
+        return service.buscar(turmaId, null, null, null, java.time.LocalDate.parse(inicio), java.time.LocalDate.parse(fim),
+                        PageRequest.of(0, 20, Sort.by("data"))).map(AvaliacaoResponse::descricao).getContent();
+    }
+
+    @Test
     void ordenacaoPedidaPeloClienteColocaAsMaisRecentesPrimeiro() {
         Page<AvaliacaoResponse> pagina = service.buscar(null, null, null, null,
                 PageRequest.of(0, 2, Sort.by(Sort.Order.desc("data"), Sort.Order.desc("id"))));
