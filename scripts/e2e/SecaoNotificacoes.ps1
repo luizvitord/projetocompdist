@@ -17,8 +17,14 @@ function Invoke-SecaoNotificacoes {
 }
 
 # Valor de nota unico na execucao e como ele aparece na mensagem (": 3,47")
+# Valor sem repetir na execucao: a notificacao e procurada pelo final da mensagem (": 7,25"), e dois
+# valores iguais (ex.: 7,00 e 7,00) fariam o teste achar a notificacao de outra avaliacao
 function New-ValorNota {
-    $valor = [decimal](Get-Random -Minimum 101 -Maximum 999) / 100
+    if (-not $Ctx.ContainsKey('NotasUsadas')) { $Ctx['NotasUsadas'] = New-Object System.Collections.Generic.HashSet[int] }
+    do {
+        $centavos = Get-Random -Minimum 101 -Maximum 999
+    } while (-not $Ctx['NotasUsadas'].Add($centavos) -or ($centavos % 100 -eq 0))
+    $valor = [decimal]$centavos / 100
     $texto = ': ' + $valor.ToString([System.Globalization.CultureInfo]::InvariantCulture).Replace('.', ',').TrimEnd('0').TrimEnd(',')
     return @{ Valor = $valor; Texto = $texto }
 }
