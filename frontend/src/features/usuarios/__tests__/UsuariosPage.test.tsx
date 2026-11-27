@@ -106,4 +106,22 @@ describe('UsuariosPage', () => {
 
     await waitFor(() => expect(requests.at(-1)?.searchParams.get('busca')).toBe('ana.souza'));
   });
+
+  it('shows the problem detail when the list fails', async () => {
+    server.use(http.get('/api/usuarios', () => HttpResponse.json(
+      { status: 500, title: 'Erro interno', detail: 'Falha ao consultar os usuários.' },
+      { status: 500, headers: { 'Content-Type': 'application/problem+json' } }
+    )));
+    renderPage();
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Falha ao consultar os usuários.');
+    expect(screen.queryByText('Não foi possível carregar os usuários.')).toBeNull();
+  });
+
+  it('falls back to the generic message when there is no problem detail', async () => {
+    server.use(http.get('/api/usuarios', () => new HttpResponse('isto não é JSON', { status: 200 })));
+    renderPage();
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Não foi possível carregar os usuários.');
+  });
 });

@@ -6,12 +6,39 @@ function Invoke-SecaoPerfis {
     Initialize-Admin
     $base = Initialize-Base
     $u = Initialize-Usuarios
+    Test-ListagemUsuarios $u.Professor
     Test-CrudUsuarios $base
     Test-PermissoesProfessor $base $u.Professor
     foreach ($usuario in @($u.Aluno, $u.Responsavel)) {
         Test-PermissoesLeitura $base $usuario
     }
     Test-ContaSemReferencia $base
+}
+
+# GET /api/usuarios como a tela Usuarios chama (ativo, page, size), com e sem busca e perfil.
+# Regressao: com busca/perfil vazios a query antiga falhava com 500 (lower(bytea) no PostgreSQL).
+function Test-ListagemUsuarios($Professor) {
+    $r = Invoke-Api -Metodo GET -Caminho '/api/usuarios?ativo=true&page=0&size=20'
+    Test-Status $r 200 'GET /api/usuarios?ativo=true&page=0&size=20 (ADMIN)'
+    $lista = @(Get-Conteudo $r)
+    Test-Condicao 'Listagem padrao de usuarios traz pelo menos 1 item' ($lista.Count -ge 1) ('itens: ' + $lista.Count)
+
+    $r = Invoke-Api -Metodo GET -Caminho '/api/usuarios?ativo=true&busca=coord&page=0&size=20'
+    Test-Status $r 200 'GET /api/usuarios?busca=coord'
+    $lista = @(Get-Conteudo $r)
+    Test-Condicao 'Busca "coord" traz a coordenacao' (@($lista | Where-Object { $_.email -eq $EmailCoordenacao }).Count -eq 1) `
+        ('emails: ' + (Format-Valor @($lista | ForEach-Object { $_.email })))
+    $r = Invoke-Api -Metodo GET -Caminho '/api/usuarios?ativo=true&busca=COORD&page=0&size=20'
+    Test-Condicao 'Busca "COORD" nao diferencia maiusculas' (@((Get-Conteudo $r) | Where-Object { $_.email -eq $EmailCoordenacao }).Count -eq 1) (Get-Resumo $r)
+
+    $r = Invoke-Api -Metodo GET -Caminho '/api/usuarios?ativo=true&perfil=ADMIN&page=0&size=20'
+    Test-Status $r 200 'GET /api/usuarios?perfil=ADMIN'
+    $lista = @(Get-Conteudo $r)
+    Test-Condicao 'Filtro perfil=ADMIN traz a coordenacao' (@($lista | Where-Object { $_.email -eq $EmailCoordenacao }).Count -eq 1) ('itens: ' + $lista.Count)
+    Test-Condicao 'Filtro perfil=ADMIN so traz ADMIN' (@($lista | Where-Object { $_.perfil -ne 'ADMIN' }).Count -eq 0) ('itens: ' + $lista.Count)
+
+    $r = Invoke-Api -Metodo GET -Caminho '/api/usuarios?ativo=true&page=0&size=20' -Token $Professor.Token
+    Test-Erro $r 403 'PROFESSOR: GET /api/usuarios?ativo=true&page=0&size=20'
 }
 
 function Test-CrudUsuarios($Base) {

@@ -4,10 +4,12 @@ import com.distrischool.usuarios.common.RegraNegocioException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.ArgumentMatchers;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -17,6 +19,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -88,7 +91,7 @@ class UsuarioServiceTest {
         usuarioService.desativar(5L);
 
         assertThat(usuario.isAtivo()).isFalse();
-        verify(usuarioRepository, never()).delete(any());
+        verify(usuarioRepository, never()).delete(any(Usuario.class));
     }
 
     @Test
@@ -133,8 +136,9 @@ class UsuarioServiceTest {
         assertThat(estado.versaoSessao()).isEqualTo(2L);
     }
 
+    /** Os filtros em si são cobertos com PostgreSQL real em {@link UsuarioBuscaPostgresTest}. */
     @Test
-    void buscaPorTextoMantemOsFiltrosDePerfilEAtivo() {
+    void buscaRepassaAPaginacaoAoRepositorio() {
         Usuario usuario = new Usuario();
         usuario.setId(7L);
         usuario.setNome("Ana Souza");
@@ -142,11 +146,11 @@ class UsuarioServiceTest {
         usuario.setPerfil(Perfil.PROFESSOR);
         Pageable pageable = PageRequest.of(0, 20);
         Page<Usuario> resultado = new PageImpl<>(List.of(usuario), pageable, 1);
-        when(usuarioRepository.buscar(true, Perfil.PROFESSOR, "ana.souza@escola.test", pageable)).thenReturn(resultado);
+        when(usuarioRepository.findAll(ArgumentMatchers.<Specification<Usuario>>any(), eq(pageable))).thenReturn(resultado);
 
         Page<UsuarioResponse> pagina = usuarioService.buscar(Perfil.PROFESSOR, true, " ana.souza@escola.test ", pageable);
 
         assertThat(pagina.getContent()).extracting(UsuarioResponse::email).containsExactly("ana.souza@escola.test");
-        verify(usuarioRepository).buscar(true, Perfil.PROFESSOR, "ana.souza@escola.test", pageable);
+        verify(usuarioRepository).findAll(ArgumentMatchers.<Specification<Usuario>>any(), eq(pageable));
     }
 }

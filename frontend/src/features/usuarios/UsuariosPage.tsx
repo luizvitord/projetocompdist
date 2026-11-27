@@ -106,7 +106,10 @@ export function UsuariosPage() {
     setErroLista('');
     api.get<SpringPagedModel<UsuarioAdministrativo>>('/usuarios', { signal: controller.signal, query: { perfil: perfilFiltro || undefined, ativo: true, busca: busca || undefined, page: numeroPagina, size: 20 } })
       .then((dados) => setPagina(toPage(dados)))
-      .catch(() => { if (!controller.signal.aborted) setErroLista('Não foi possível carregar os usuários.'); });
+      .catch((erro: unknown) => {
+        if (controller.signal.aborted) return;
+        setErroLista(isApiProblem(erro) && erro.detail ? erro.detail : 'Não foi possível carregar os usuários.');
+      });
     return () => controller.abort();
   }, [busca, numeroPagina, perfilFiltro, recarregar]);
 

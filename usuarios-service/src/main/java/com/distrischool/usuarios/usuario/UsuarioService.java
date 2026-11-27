@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,9 +37,14 @@ public class UsuarioService {
 
     @Transactional(readOnly = true)
     public Page<UsuarioResponse> buscar(Perfil perfil, boolean ativo, String busca, Pageable pageable) {
-        String termo = busca == null || busca.isBlank() ? null : busca.trim();
-        Page<Usuario> usuarios = usuarioRepository.buscar(ativo, perfil, termo, pageable);
-        return usuarios.map(UsuarioResponse::from);
+        Specification<Usuario> spec = UsuarioSpecifications.ativoIgual(ativo);
+        if (perfil != null) {
+            spec = spec.and(UsuarioSpecifications.perfilIgual(perfil));
+        }
+        if (busca != null && !busca.isBlank()) {
+            spec = spec.and(UsuarioSpecifications.busca(busca.trim()));
+        }
+        return usuarioRepository.findAll(spec, pageable).map(UsuarioResponse::from);
     }
 
     @Transactional(readOnly = true)
