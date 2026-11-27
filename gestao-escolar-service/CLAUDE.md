@@ -317,6 +317,18 @@ o texto vai como parâmetro da consulta e `%`/`_` digitados valem como texto. Im
 | `GET /api/matriculas` | nome e número de matrícula do aluno; código e nome da turma (`turma_replica`) |
 | `GET /api/avaliacoes` | descrição; código e nome da turma; nome da disciplina (`turma_disciplina_replica`) |
 
+### Exportação de alunos
+
+`GET /api/alunos/exportar?formato=csv|pdf` aceita os mesmos filtros da listagem (`nome`,
+`matricula`, `turmaId`, `busca`) e responde com `Content-Disposition: attachment;
+filename="alunos-AAAAMMDD.csv|pdf"`. Colunas (LGPD: nunca endereço, telefone ou e-mail): matrícula,
+nome, data de nascimento, turma e situação da matrícula (a vigente mais recente; sem ela, a mais
+recente). Lê em páginas de 500 alunos e escreve direto na resposta (`StreamingResponseBody`);
+`ExportacaoAlunosPostgresTest` exporta ~5.000 alunos em menos de 2 s nos dois formatos. Só ADMIN
+(regra do gateway). O log registra o id do usuário (claim `sub` do token repassado pelo gateway),
+o formato, quais filtros foram usados (sem o texto digitado) e a quantidade. CSV e PDF no pacote
+`relatorio/` (cópia do gestao-administrativa-service: os serviços não compartilham código).
+
 `GET /api/avaliacoes` também aceita `dataInicio` e `dataFim` (AAAA-MM-DD, inclusive), usados pelo
 calendário escolar do portal para trazer as avaliações de um mês.
 

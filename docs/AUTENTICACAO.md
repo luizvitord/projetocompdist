@@ -66,6 +66,7 @@ recusa a conexão. Depois de conectado, o cliente só consegue assinar a própri
 | Lançar notas e frequência (`/api/avaliacoes`, `/api/notas`, `/api/frequencias`) | ✔ | ✔ | | |
 | Demais alterações (alunos, turmas, matrículas, professores...) | ✔ | | | |
 | Administração de usuários (`/api/usuarios`) | ✔ | | | |
+| Exportação de alunos (`GET /api/alunos/exportar`) | ✔ | | | |
 | Notificações do próprio usuário (`/api/notificacoes/**`, todos os métodos) | ✔ | ✔ | ✔ | ✔ |
 | Grade de horários e calendário: consulta | ✔ | ✔ | grade de qualquer turma e calendário | grade de qualquer turma e calendário |
 | Grade de horários e calendário: alteração (`POST`/`PUT`/`DELETE`) | ✔ | | | |

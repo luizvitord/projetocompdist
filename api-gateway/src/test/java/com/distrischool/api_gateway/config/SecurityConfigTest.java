@@ -199,6 +199,16 @@ class SecurityConfigTest {
     }
 
     @Test
+    void onlyAdminExportsStudents() throws Exception {
+        String path = "/api/alunos/exportar?formato=csv";
+        assertThat(send("GET", path, TestTokens.bearer("ADMIN"))).isEqualTo(200);
+        for (String perfil : new String[] {"PROFESSOR", "ALUNO", "RESPONSAVEL"}) {
+            assertThat(send("GET", path, TestTokens.bearer(perfil, 12L))).as(perfil).isEqualTo(403);
+        }
+        assertThat(send("GET", path, null)).isEqualTo(401);
+    }
+
+    @Test
     void studentCannotChangeAnything() throws Exception {
         assertThat(send("POST", "/api/notas", TestTokens.bearer("ALUNO"))).isEqualTo(403);
         assertThat(send("PATCH", "/api/matriculas/4/status", TestTokens.bearer("ALUNO"))).isEqualTo(403);

@@ -37,6 +37,15 @@ quebraria o `scripts/e2e.ps1`), peça a redefinição para o e-mail dela, abra o
 `http://localhost:8025`, clique no link do e-mail, defina a nova senha e entre com ela.
 Detalhes e o risco aceito do token no Kafka em [usuarios-service/README.md](usuarios-service/README.md).
 
+## Exportação de alunos
+
+Na página **Alunos**, a coordenação (só ADMIN) tem os botões **Exportar CSV** e **Exportar PDF**, que
+usam a busca atual da listagem. O CSV abre certo no Excel em português (UTF-8 com BOM, `;`, proteção
+contra injeção de fórmula); o PDF tem cabeçalho com data, hora e filtros, número de página e o
+cabeçalho da tabela repetido. Só matrícula, nome, data de nascimento, turma e situação da matrícula
+(sem dados de contato). API: `GET /api/alunos/exportar?formato=csv|pdf` com os filtros de
+`GET /api/alunos`.
+
 ## Grade de horários, agenda do professor e calendário
 
 - **Grade da turma**: no detalhe da turma, aba **Grade de horários** (dias × horários). A

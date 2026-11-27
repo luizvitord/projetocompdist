@@ -73,6 +73,9 @@ public class SecurityConfig {
                         // Antes da regra que restringe /api/** a ADMIN: cada usuário lê e marca como
                         // lidas as próprias notificações (PATCH e POST), seja qual for o perfil
                         .requestMatchers("/api/notificacoes/**").authenticated()
+                        // Exportação de alunos (dados pessoais em massa): só a coordenação, antes da
+                        // regra geral das consultas, que deixaria o PROFESSOR baixar
+                        .requestMatchers(HttpMethod.GET, "/api/alunos/exportar").hasRole(ADMIN)
                         // Antes das regras de escrita: ALUNO e RESPONSAVEL só consultam o próprio aluno
                         .requestMatchers(HttpMethod.GET, "/api/**").access(new LeituraPorPerfilAuthorizationManager())
                         .requestMatchers("/api/avaliacoes/**", "/api/notas/**", "/api/frequencias/**")

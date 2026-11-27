@@ -23,6 +23,7 @@
       boletim          Medias, recuperacao e situacao (CURSANDO, APROVADO, REPROVADO_*)
       busca            Parametro busca das listagens (sem acento, sem maiusculas, filtros, 400)
       fluxo            Fluxo funcional completo de um aluno
+      relatorios       Exportacao de alunos e relatorios gerais (JSON, CSV, PDF; so ADMIN)
       notificacoes     Um tipo de notificacao por evento, destinatarios, WebSocket, idempotencia
       dlt              Dead Letter Topic do schedule.updated
       resiliencia-administrativa *  gestao-administrativa-service parado
@@ -116,7 +117,7 @@ $Ctx = @{
 }
 
 $PastaModulos = Join-Path $PSScriptRoot 'e2e'
-foreach ($modulo in @('Nucleo', 'Http', 'Docker', 'Dados', 'Stomp', 'SecaoLogin', 'SecaoPerfis', 'SecaoRecuperacaoSenha', 'SecaoInfra', 'SecaoAdministrativa', 'SecaoHorarios', 'SecaoEscolar', 'SecaoBusca', 'SecaoFluxo', 'SecaoNotificacoes',
+foreach ($modulo in @('Nucleo', 'Http', 'Docker', 'Dados', 'Stomp', 'SecaoLogin', 'SecaoPerfis', 'SecaoRecuperacaoSenha', 'SecaoInfra', 'SecaoAdministrativa', 'SecaoHorarios', 'SecaoEscolar', 'SecaoBusca', 'SecaoFluxo', 'SecaoRelatorios', 'SecaoNotificacoes',
                       'SecaoResiliencia', 'SecaoRateLimit')) {
     . (Join-Path $PastaModulos ($modulo + '.ps1'))
 }
@@ -136,6 +137,7 @@ $Catalogo = @(
     @{ Id = 'boletim';                    Nome = 'Boletim';                                           Funcao = 'Invoke-SecaoBoletim';                   ParaContainers = $false }
     @{ Id = 'busca';                      Nome = 'Busca nas listagens';                               Funcao = 'Invoke-SecaoBusca';                     ParaContainers = $false }
     @{ Id = 'fluxo';                      Nome = 'Fluxo funcional';                                   Funcao = 'Invoke-SecaoFluxo';                     ParaContainers = $false }
+    @{ Id = 'relatorios';                 Nome = 'Exportacao e relatorios';                           Funcao = 'Invoke-SecaoRelatorios';                ParaContainers = $false }
     @{ Id = 'notificacoes';               Nome = 'Notificacoes';                                      Funcao = 'Invoke-SecaoNotificacoes';              ParaContainers = $false }
     @{ Id = 'dlt';                        Nome = 'Dead Letter Topic';                                 Funcao = 'Invoke-SecaoDlt';                       ParaContainers = $false }
     @{ Id = 'resiliencia-administrativa'; Nome = 'gestao-administrativa-service fora do ar';          Funcao = 'Invoke-SecaoResilienciaAdministrativa'; ParaContainers = $true }

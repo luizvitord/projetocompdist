@@ -39,6 +39,11 @@ public class AlunoService {
 
     @Transactional(readOnly = true)
     public Page<AlunoResponse> buscar(String nome, String matricula, Long turmaId, String busca, Pageable pageable) {
+        return alunoRepository.findAll(filtros(nome, matricula, turmaId, busca), pageable).map(AlunoResponse::from);
+    }
+
+    /** Filtros da listagem, combinados com E; a exportação usa os mesmos. */
+    static Specification<Aluno> filtros(String nome, String matricula, Long turmaId, String busca) {
         Specification<Aluno> spec = Specification.unrestricted();
         if (StringUtils.hasText(nome)) {
             spec = spec.and(AlunoSpecifications.nomeContem(nome.trim()));
@@ -53,7 +58,7 @@ public class AlunoService {
         if (termo != null) {
             spec = spec.and(AlunoSpecifications.busca(termo));
         }
-        return alunoRepository.findAll(spec, pageable).map(AlunoResponse::from);
+        return spec;
     }
 
     @Transactional(readOnly = true)
