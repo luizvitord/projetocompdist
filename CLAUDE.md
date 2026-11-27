@@ -50,6 +50,20 @@ Esta tarefa implementa esses três itens.
 4. `api-gateway/.../config/GatewayConfig.java` e `SecurityConfig.java`
 5. O pacote `event/` do `gestao-escolar-service` (outbox, `KafkaTopics`, records dos eventos)
 
+## Convenções acrescentadas depois (requisitos da ficha)
+
+- **Relatórios e exportações**: cada serviço que exporta tem o próprio pacote `relatorio/`
+  (`CsvWriter`: UTF-8 com BOM, `;`, CRLF e proteção contra injeção de fórmula; `PdfTabela`: OpenPDF
+  3.0.5 sem `brotli4j`, cabeçalho da tabela repetido e "Página N de M"). Não há módulo compartilhado.
+  O formato é `?formato=json|csv|pdf` e o arquivo sai com `Content-Disposition: attachment` e
+  `Cache-Control: no-store`. No frontend, downloads usam `api.download` + `salvarArquivo`.
+- **Gateway**: rotas restritas a ADMIN que também seriam GET liberados (`/api/alunos/exportar`,
+  `/api/relatorios/**`) ficam antes da regra geral das consultas.
+- **Eventos com id**: eventos novos trazem `eventId` (UUID) e o consumidor é idempotente por ele
+  (`password.reset.requested` → tabela `email_enviado`).
+- **e2e**: cada funcionalidade nova tem a própria seção em `scripts/e2e/Secao*.ps1`, registrada no
+  catálogo do `scripts/e2e.ps1` e na tabela do `scripts/README.md`.
+
 ## Regras gerais
 
 - Execute as etapas **em ordem**. Ao fim de cada uma, rode os testes dos módulos afetados e faça

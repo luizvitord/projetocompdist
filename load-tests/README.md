@@ -33,7 +33,7 @@ uma pausa aleatória de 300 a 1000 ms antes de cada requisição:
 
 | Proporção | Ação | Requisições |
 |---|---|---|
-| 70% | leitura (uma por vez, sorteada) | `GET /api/alunos` paginado, com filtro `nome` e com filtro `turmaId`; `GET /api/turmas`; `GET /api/turmas/{id}`; boletim e frequência de um aluno da massa |
+| 70% | leitura (uma por vez, sorteada) | `GET /api/alunos` paginado, com filtro `nome` e com filtro `turmaId`; `GET /api/turmas`; `GET /api/turmas/{id}`; boletim e frequência de um aluno da massa; exportação dos alunos da turma em CSV e em PDF (`/api/alunos/exportar`); relatórios de desempenho da turma e de ocupação (`/api/relatorios/*`, JSON) |
 | 20% | escrita que gera eventos | `POST /api/avaliacoes` e `POST /api/avaliacoes/{id}/notas` com as notas de todas as matrículas da massa (um `grade.posted`, que vira notificações para `ALUNO` e `RESPONSAVEL`) |
 | 10% | cadastro | `POST /api/alunos` (um `student.created`, notificação para a coordenação) |
 

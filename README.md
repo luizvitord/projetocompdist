@@ -24,6 +24,25 @@ Login: `coordenacao@distrischool.com` / `123456` (administrador criado pela migr
 
 `scripts/e2e.ps1` testa todas as funcionalidades de ponta a ponta pelo gateway, contra o Compose no ar: autenticação e perfis, cadastros, matrículas, frequência, notas e boletim, notificações (inclusive em tempo real), Kafka, tolerância a falhas e observabilidade. Roda no Windows PowerShell 5.1 e no PowerShell 7, leva uns 5 minutos e gera um relatório JUnit; seções, parâmetros e cobertura em [scripts/README.md](scripts/README.md).
 
+## Roteiro de demonstração dos recursos novos
+
+Com `docker compose up -d --build` no ar, entre em `http://localhost:5173` como coordenação:
+
+1. **Recuperação de senha**: em **Usuários**, crie uma conta de teste; saia, clique em **Esqueci minha
+   senha**, informe o e-mail dela, abra o Mailpit (`http://localhost:8025`), siga o link, defina a nova
+   senha e entre com ela. O mesmo link usado de novo mostra "Link inválido ou expirado".
+2. **Grade e conflito**: em **Turmas**, abra uma turma com disciplina ofertada, aba **Grade de horários**,
+   inclua uma aula; numa segunda turma com o mesmo professor, tente o mesmo horário: o formulário mostra
+   o 409 com quem conflita. Em **Professores e Técnicos**, **Agenda e relatório** mostra a agenda e
+   exporta a carga horária em CSV e PDF.
+3. **Calendário**: no menu **Calendário**, crie um evento (ex.: feriado), veja as avaliações do mês e
+   filtre por turma.
+4. **Exportação de alunos**: em **Alunos**, busque um nome e use **Exportar CSV** / **Exportar PDF**.
+5. **Relatórios**: no menu **Relatórios**, escolha uma turma nos cartões de frequência e desempenho e
+   exporte cada relatório; o painel inicial mostra os indicadores da visão geral.
+
+O `scripts/e2e.ps1` confere tudo isso pela API (seções `recuperacao-senha`, `horarios` e `relatorios`).
+
 ## Recuperação de senha
 
 Na tela de login, **Esqueci minha senha** leva a `/esqueci-senha`. O usuário informa o e-mail e
