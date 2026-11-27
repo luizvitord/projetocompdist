@@ -21,6 +21,7 @@ import { MatriculasPage } from '../features/matriculas/MatriculasPage';
 import { AvaliacoesPage } from '../features/avaliacoes/AvaliacoesPage';
 import { FrequenciaPage } from '../features/frequencia/FrequenciaPage';
 import { UsuariosPage } from '../features/usuarios/UsuariosPage';
+import { RelatoriosPage } from '../features/relatorios/RelatoriosPage';
 
 /** Rotas da coordenação (ADMIN e PROFESSOR). ALUNO e RESPONSAVEL são desviados para /portal. */
 const coordenacaoRoutes: RouteObject[] = [
@@ -37,7 +38,7 @@ const coordenacaoRoutes: RouteObject[] = [
   { path: '/matriculas', element: <MatriculasPage /> },
   { path: '/avaliacoes', element: <AvaliacoesPage /> },
   { path: '/frequencia', element: <FrequenciaPage /> },
-  { element: <RequireAdmin />, children: [{ path: '/usuarios', element: <UsuariosPage /> }] }
+  { element: <RequireAdmin />, children: [{ path: '/usuarios', element: <UsuariosPage /> }, { path: '/relatorios', element: <RelatoriosPage /> }] }
 ];
 
 /** Árvore de rotas do portal; os testes a montam num MemoryRouter. */

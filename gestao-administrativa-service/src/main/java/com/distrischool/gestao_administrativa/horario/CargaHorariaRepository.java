@@ -30,18 +30,41 @@ public class CargaHorariaRepository {
               JOIN turma t ON t.id = td.turma_id
               JOIN disciplina d ON d.id = td.disciplina_id
               LEFT JOIN horario_aula h ON h.turma_disciplina_id = td.id
-             WHERE t.ano_letivo = ? AND td.professor_id %s
+             WHERE t.ano_letivo = ? AND td.professor_id = ?
              GROUP BY td.professor_id, t.id, t.codigo, t.nome, d.id, d.codigo, d.nome
              ORDER BY td.professor_id, t.codigo, d.codigo
             """;
 
     public List<CargaOferta> doProfessor(Long professorId, Integer anoLetivo) {
-        return jdbc.query(CONSULTA.formatted("= ?"), (rs, linha) -> mapear(rs), anoLetivo, professorId);
+        return jdbc.query(CONSULTA, (rs, linha) -> mapear(rs), anoLetivo, professorId);
     }
 
-    /** Todas as ofertas com professor no ano letivo (relatório geral de carga horária). */
-    public List<CargaOferta> deTodos(Integer anoLetivo) {
-        return jdbc.query(CONSULTA.formatted("IS NOT NULL"), (rs, linha) -> mapear(rs), anoLetivo);
+    /** Um professor no ano letivo: turmas, ofertas, aulas por semana e minutos (zero sem grade). */
+    public record CargaProfessor(Long professorId, String professorNome, long turmas, long disciplinas,
+                                 long aulasPorSemana, long minutosPorSemana) {
+    }
+
+    /**
+     * Todos os professores, inclusive os sem aula no ano (zero), agregados no banco por professor.
+     * A oferta entra pelo ano letivo da turma; os horários, pela oferta.
+     */
+    public List<CargaProfessor> porProfessor(Integer anoLetivo) {
+        return jdbc.query("""
+                        SELECT p.id, p.nome,
+                               count(DISTINCT td.turma_id) AS turmas,
+                               count(DISTINCT td.id) AS ofertas,
+                               count(h.id) AS aulas,
+                               coalesce(sum(extract(epoch FROM (h.hora_fim - h.hora_inicio)) / 60), 0)::bigint AS minutos
+                          FROM professor p
+                          LEFT JOIN (turma_disciplina td JOIN turma t ON t.id = td.turma_id AND t.ano_letivo = ?)
+                                 ON td.professor_id = p.id
+                          LEFT JOIN horario_aula h ON h.turma_disciplina_id = td.id
+                         GROUP BY p.id, p.nome
+                         ORDER BY p.nome, p.id
+                        """,
+                (rs, linha) -> new CargaProfessor(rs.getLong("id"), rs.getString("nome"), rs.getLong("turmas"),
+                        rs.getLong("ofertas"), rs.getLong("aulas"), rs.getLong("minutos")),
+                anoLetivo);
     }
 
     private static CargaOferta mapear(java.sql.ResultSet rs) throws java.sql.SQLException {

@@ -61,6 +61,8 @@ class HorarioPostgresTest extends PostgresJpaTest {
     private EntityManager entityManager;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private CargaHorariaRepository cargaHorariaRepository;
 
     private Professor joao;
     private Professor marina;
@@ -221,6 +223,20 @@ class HorarioPostgresTest extends PostgresJpaTest {
         assertThat(relatorio.ofertas()).extracting(o -> o.turmaCodigo() + " " + o.disciplinaCodigo() + " "
                         + o.aulasPorSemana() + " " + o.minutosPorSemana())
                 .containsExactly("1A MAT 3 200", "1B FIS 0 0");
+    }
+
+    @Test
+    void cargaHorariaDeTodosOsProfessoresAgregadaNoBancoIncluiQuemNaoTemAula() {
+        horarioService.criar(turma1A.getId(), aula(matematica, DiaSemana.SEGUNDA, "07:00", "07:50", null));
+        horarioService.criar(turma1B.getId(), aula(fisica, DiaSemana.TERCA, "07:00", "08:40", null));
+        // Aula de 2025 não entra no relatório de 2026
+        horarioService.criar(turma1A2025.getId(), aula(matematica, DiaSemana.SEGUNDA, "07:00", "07:50", null));
+
+        List<CargaHorariaRepository.CargaProfessor> cargas = cargaHorariaRepository.porProfessor(2026);
+
+        assertThat(cargas).extracting(c -> c.professorNome() + " " + c.turmas() + " " + c.disciplinas() + " "
+                        + c.aulasPorSemana() + " " + c.minutosPorSemana())
+                .containsExactly("João Prado 2 2 2 150", "Marina Reis 0 0 0 0");
     }
 
     @Test

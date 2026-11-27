@@ -50,6 +50,10 @@ class GatewayConfigTest {
         administrativa = upstream();
         administrativa.createContext("/api/turmas", exchange -> respond(exchange, 200,
                 exchange.getRequestURI().getPath() + "?" + exchange.getRequestURI().getQuery()));
+        administrativa.createContext("/api/relatorios", exchange -> respond(exchange, 200,
+                "administrativa " + exchange.getRequestURI().getPath()));
+        escolar.createContext("/api/relatorios", exchange -> respond(exchange, 200,
+                "escolar " + exchange.getRequestURI().getPath()));
         administrativa.createContext("/api/calendario", exchange -> respond(exchange, 200,
                 "administrativa " + exchange.getRequestURI().getPath() + "?" + exchange.getRequestURI().getQuery()));
         administrativa.start();
@@ -92,6 +96,16 @@ class GatewayConfigTest {
 
         assertThat(response.statusCode()).isEqualTo(HttpStatus.OK.value());
         assertThat(response.body()).isEqualTo("/api/alunos/7/boletim?anoLetivo=2026");
+    }
+
+    @Test
+    void routesEachReportToTheServiceThatOwnsTheData() throws Exception {
+        for (String relatorio : new String[] {"desempenho", "ocupacao", "visao-geral"}) {
+            assertThat(request("/api/relatorios/" + relatorio, HttpRequest.Builder::GET).body()).isEqualTo("escolar /api/relatorios/" + relatorio);
+        }
+        for (String relatorio : new String[] {"carga-horaria", "totais"}) {
+            assertThat(request("/api/relatorios/" + relatorio, HttpRequest.Builder::GET).body()).isEqualTo("administrativa /api/relatorios/" + relatorio);
+        }
     }
 
     @Test

@@ -329,6 +329,32 @@ recente). Lê em páginas de 500 alunos e escreve direto na resposta (`Streaming
 o formato, quais filtros foram usados (sem o texto digitado) e a quantidade. CSV e PDF no pacote
 `relatorio/` (cópia do gestao-administrativa-service: os serviços não compartilham código).
 
+### Relatórios gerais
+
+Todos aceitam `formato=json|csv|pdf` (padrão `json`); CSV e PDF saem como anexo.
+
+| Endpoint | Conteúdo |
+|---|---|
+| `GET /api/frequencias/relatorio?turmaId=&disciplinaId=&dataInicio=&dataFim=` | Frequência por aluno (existente; ganhou a exportação) |
+| `GET /api/relatorios/desempenho?turmaId=&disciplinaId=` | Por disciplina: alunos, média da turma, maior e menor média, aprovados, em recuperação, reprovados, sem notas |
+| `GET /api/relatorios/ocupacao?anoLetivo=` | Por turma: capacidade, matrículas ativas, vagas e % de ocupação |
+| `GET /api/relatorios/visao-geral?anoLetivo=` | Totais de alunos, turmas, professores e disciplinas, matrículas ativas, frequência média e média geral |
+
+- **Desempenho**: a média de cada aluno vem de `CalculoMedias` e a classificação de
+  `RegrasAprovacao.desempenho` (mesma regra do boletim). Com a matrícula concluída vale a situação
+  final; em curso, a parcial: média ≥ mínima conta como aprovado e abaixo dela como em
+  recuperação. Notas e avaliações são lidas em duas consultas e a frequência vem agregada do banco;
+  o resumo por disciplina é feito sobre as médias calculadas (a média ponderada com recuperação não
+  é uma agregação de SQL).
+- **Ocupação e visão geral**: agregações em SQL (`RelatoriosRepository`, `count ... FILTER` e
+  `GROUP BY`). Frequência média = presenças e atrasos / registros de chamada do ano; média geral =
+  média simples das notas do ano normalizadas para 0–10. Professores e disciplinas vêm de
+  `GET {ADMINISTRATIVA_URL}/api/relatorios/totais` pelo `AdministrativaClient` (circuit breaker,
+  sem novas tentativas); fora do ar, saem `null` com `dadosAdministrativosDisponiveis=false`.
+- Não foi preciso índice novo (sem migration V8): as junções usam as chaves únicas existentes
+  (`registro_frequencia (chamada_id, matricula_id)`, `nota (avaliacao_id, matricula_id)`) e os índices
+  de `matricula (turma_id, status)` e `turma_replica (ano_letivo)`.
+
 `GET /api/avaliacoes` também aceita `dataInicio` e `dataFim` (AAAA-MM-DD, inclusive), usados pelo
 calendário escolar do portal para trazer as avaliações de um mês.
 

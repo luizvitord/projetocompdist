@@ -26,6 +26,8 @@ public interface MatriculaRepository extends JpaRepository<Matricula, Long>, Jpa
 
     List<Matricula> findByTurmaIdAndStatus(Long turmaId, StatusMatricula status);
 
+    List<Matricula> findByTurmaIdAndStatusIn(Long turmaId, Collection<StatusMatricula> status);
+
     List<Matricula> findByAlunoIdAndAnoLetivoOrderByIdAsc(Long alunoId, Integer anoLetivo);
 
     /** Matrículas de um lote de alunos (exportação: uma consulta por página de alunos). */

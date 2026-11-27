@@ -199,6 +199,18 @@ class SecurityConfigTest {
     }
 
     @Test
+    void onlyAdminReadsTheGeneralReports() throws Exception {
+        for (String path : new String[] {"/api/relatorios/visao-geral", "/api/relatorios/ocupacao?formato=pdf",
+                "/api/relatorios/desempenho?turmaId=3", "/api/relatorios/carga-horaria?formato=csv"}) {
+            assertThat(send("GET", path, TestTokens.bearer("ADMIN"))).as(path).isEqualTo(200);
+            assertThat(send("GET", path, TestTokens.bearer("PROFESSOR", 3L))).as(path).isEqualTo(403);
+            assertThat(send("GET", path, TestTokens.bearer("RESPONSAVEL", 12L))).as(path).isEqualTo(403);
+        }
+        // O relatório de frequência por turma continua aberto ao professor, inclusive a exportação
+        assertThat(send("GET", "/api/frequencias/relatorio?turmaId=3&formato=csv", TestTokens.bearer("PROFESSOR"))).isEqualTo(200);
+    }
+
+    @Test
     void onlyAdminExportsStudents() throws Exception {
         String path = "/api/alunos/exportar?formato=csv";
         assertThat(send("GET", path, TestTokens.bearer("ADMIN"))).isEqualTo(200);

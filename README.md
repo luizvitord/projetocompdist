@@ -46,6 +46,18 @@ cabeçalho da tabela repetido. Só matrícula, nome, data de nascimento, turma e
 (sem dados de contato). API: `GET /api/alunos/exportar?formato=csv|pdf` com os filtros de
 `GET /api/alunos`.
 
+## Relatórios
+
+A página **Relatórios** (menu lateral, só ADMIN) tem um cartão por relatório, com filtros,
+pré-visualização em tabela e **Exportar CSV** / **Exportar PDF**: visão geral da escola, frequência
+por turma, desempenho por turma e disciplina (média, maior e menor, aprovados, em recuperação e
+reprovados), ocupação das turmas e carga horária dos professores. O painel inicial da coordenação
+mostra os indicadores da visão geral. Cada serviço gera os relatórios dos próprios dados: o
+`gestao-escolar-service` (frequência, desempenho, ocupação e visão geral, com os totais de
+professores e disciplinas pedidos ao `gestao-administrativa-service`) e o
+`gestao-administrativa-service` (carga horária). Endpoints e definições em
+[gestao-escolar-service/CLAUDE.md](gestao-escolar-service/CLAUDE.md#relatórios-gerais).
+
 ## Grade de horários, agenda do professor e calendário
 
 - **Grade da turma**: no detalhe da turma, aba **Grade de horários** (dias × horários). A

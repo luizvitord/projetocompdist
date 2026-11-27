@@ -76,6 +76,8 @@ public class SecurityConfig {
                         // Exportação de alunos (dados pessoais em massa): só a coordenação, antes da
                         // regra geral das consultas, que deixaria o PROFESSOR baixar
                         .requestMatchers(HttpMethod.GET, "/api/alunos/exportar").hasRole(ADMIN)
+                        // Relatórios gerais (página /relatorios): só a coordenação
+                        .requestMatchers("/api/relatorios/**").hasRole(ADMIN)
                         // Antes das regras de escrita: ALUNO e RESPONSAVEL só consultam o próprio aluno
                         .requestMatchers(HttpMethod.GET, "/api/**").access(new LeituraPorPerfilAuthorizationManager())
                         .requestMatchers("/api/avaliacoes/**", "/api/notas/**", "/api/frequencias/**")

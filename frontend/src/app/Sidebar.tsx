@@ -8,7 +8,7 @@ const itensCoordenacao = [
 
 export function Sidebar() {
   const itens = getSession()?.usuario.perfil === 'ADMIN'
-    ? [...itensCoordenacao, ['Usuários', '/usuarios']]
+    ? [...itensCoordenacao, ['Relatórios', '/relatorios'], ['Usuários', '/usuarios']]
     : itensCoordenacao;
   return <aside className="bg-navy p-5 text-slate-100 lg:min-h-screen lg:w-64">
     <p className="text-lg font-bold">DistriSchool</p>

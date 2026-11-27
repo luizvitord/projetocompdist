@@ -46,6 +46,30 @@ public final class RegrasAprovacao {
         return atingiuAMedia ? SituacaoBoletim.APROVADO : SituacaoBoletim.REPROVADO_POR_NOTA;
     }
 
+    /** Classificação de um aluno numa disciplina para o relatório de desempenho da turma. */
+    public enum Desempenho {
+        APROVADO, EM_RECUPERACAO, REPROVADO, SEM_NOTAS
+    }
+
+    /**
+     * Desempenho de um aluno numa disciplina, a partir da mesma regra do boletim
+     * ({@link #situacaoDisciplina}). Com a matrícula concluída, vale a situação final (aprovado ou
+     * reprovado, por nota ou por falta). Com a matrícula em curso, a situação é parcial: a média
+     * atual atingindo a mínima conta como aprovado; abaixo dela, em recuperação (ainda pode
+     * recuperar). Sem nenhuma nota lançada, sem notas.
+     */
+    public static Desempenho desempenho(StatusMatricula statusAtual, boolean frequenciaGeralAbaixoDoMinimo,
+                                        boolean temMedia, boolean atingiuAMedia) {
+        if (!temMedia) {
+            return Desempenho.SEM_NOTAS;
+        }
+        if (statusAtual == StatusMatricula.CONCLUIDA) {
+            return situacaoDisciplina(statusAtual, frequenciaGeralAbaixoDoMinimo, atingiuAMedia) == SituacaoBoletim.APROVADO
+                    ? Desempenho.APROVADO : Desempenho.REPROVADO;
+        }
+        return atingiuAMedia ? Desempenho.APROVADO : Desempenho.EM_RECUPERACAO;
+    }
+
     private static SituacaoBoletim semConclusao(StatusMatricula statusAtual) {
         return switch (statusAtual) {
             case ATIVA -> SituacaoBoletim.CURSANDO;

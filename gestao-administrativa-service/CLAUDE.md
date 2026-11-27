@@ -143,6 +143,9 @@ Atualize os testes existentes de turma e crie testes para disciplinas.
   (`SELECT ... FOR UPDATE`) e a sala (`pg_advisory_xact_lock`), em `BloqueiosGrade`.
   `HorarioConcorrenciaTest` prova que o segundo cadastro espera o primeiro e recebe 409.
 - Toda alteração da grade publica `schedule.updated` com o campo `horarios`.
+- Relatórios (`relatorio/RelatoriosController`, só ADMIN no gateway): `GET /api/relatorios/carga-horaria?anoLetivo=&formato=`
+  (todos os professores, inclusive os sem aula, agregado em SQL por professor) e
+  `GET /api/relatorios/totais` (professores e disciplinas ativas, para a visão geral do escolar).
 - CSV e PDF dos relatórios no pacote `relatorio/` (`CsvWriter`: UTF-8 com BOM, `;`, proteção
   contra fórmula; `PdfTabela`: OpenPDF 3.0.5, cabeçalho repetido e "Página N de M").
 

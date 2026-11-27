@@ -58,6 +58,25 @@ public class AdministrativaClient {
         }
     }
 
+    /** Totais de cadastro do gestao-administrativa-service (visão geral da escola). */
+    public record TotaisAdministrativos(Long professores, Long disciplinas) {
+    }
+
+    /**
+     * Número de professores e de disciplinas ativas, pelo circuit breaker do mesmo serviço. Sem
+     * novas tentativas e sem 503: fora do ar, a visão geral sai sem esses dois números.
+     */
+    public Optional<TotaisAdministrativos> buscarTotais() {
+        try {
+            return Optional.ofNullable(CircuitBreaker.decorateSupplier(circuitBreaker, () -> restClient.get()
+                    .uri("/api/relatorios/totais")
+                    .retrieve()
+                    .body(TotaisAdministrativos.class)).get());
+        } catch (CallNotPermittedException | RestClientException ex) {
+            return Optional.empty();
+        }
+    }
+
     private Optional<TurmaAdministrativaResponse> get(Long turmaId) {
         try {
             return Optional.ofNullable(restClient.get()
