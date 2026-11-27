@@ -61,6 +61,7 @@ recusa a conexão. Depois de conectado, o cliente só consegue assinar a própri
 | Rota | ADMIN | PROFESSOR | ALUNO | RESPONSAVEL |
 |---|:-:|:-:|:-:|:-:|
 | `POST /api/auth/login` | livre | livre | livre | livre |
+| `POST /api/auth/esqueci-senha` e `POST /api/auth/redefinir-senha` | livre | livre | livre | livre |
 | Consultas (`GET /api/...`), exceto `/api/usuarios` | ✔ | ✔ | só as da tabela abaixo | só as da tabela abaixo |
 | Lançar notas e frequência (`/api/avaliacoes`, `/api/notas`, `/api/frequencias`) | ✔ | ✔ | | |
 | Demais alterações (alunos, turmas, matrículas, professores...) | ✔ | | | |
@@ -82,7 +83,7 @@ RESPONSAVEL) nos outros serviços, e vai no token. Para ALUNO e RESPONSAVEL, o g
 | `GET /api/frequencias/alunos/{id}` | `{id}` == `referenciaId` |
 | `GET /api/matriculas` | parâmetro `alunoId` presente uma única vez e igual a `referenciaId`; além dele, só `anoLetivo`, `status` e a paginação (`page`, `size`, `sort`) |
 | `/api/notificacoes/**` | qualquer método; o `notificacao-service` filtra pelo dono do token |
-| `POST /api/auth/login` | livre |
+| `POST /api/auth/login`, `/api/auth/esqueci-senha`, `/api/auth/redefinir-senha` | livre |
 
 - **Token sem `referenciaId`** (ou com um valor que não é número): só notificações e login.
 - **Como o id é comparado**
@@ -115,6 +116,26 @@ Um caminho recusado pelo firewall também responde `403`, com o `detail` "O cami
 não é permitido." (antes, virava um `401` vindo do `/error`, ou um `400` do Tomcat no caso do
 `%2F`). Sem token válido, a resposta continua `401` sem corpo, com
 `WWW-Authenticate: Bearer`.
+
+## Recuperação de senha pelo próprio usuário
+
+Além do login, só duas rotas são livres no gateway: `POST /api/auth/esqueci-senha` (pede o link
+por e-mail) e `POST /api/auth/redefinir-senha` (troca a senha com o token do link). O portal tem
+o link "Esqueci minha senha" na tela de login e as páginas públicas `/esqueci-senha` e
+`/redefinir-senha?token=...`; elas nunca enviam o token de sessão guardado no navegador.
+
+- **Limite por IP**, cada rota com o próprio balde, no estilo do login: 10 pedidos a cada 15
+  minutos (`gateway.resiliencia.esqueci-senha.*` e `gateway.resiliencia.redefinir-senha.*`).
+  Excedido, `429` com ProblemDetail e `Retry-After`, sem chegar ao usuarios-service.
+- **Não revela quem está cadastrado**: o pedido responde sempre `202` com a mesma mensagem.
+- **Token de uso único**, 30 minutos de validade, só o SHA-256 no banco; um pedido novo invalida
+  os anteriores. Token que não serve: `400` "Link inválido ou expirado".
+- **Sessões abertas caem**: a redefinição incrementa a versão da sessão do usuário, e o gateway
+  recusa com `401` os JWT emitidos antes (como na troca de senha pela coordenação).
+
+Fluxo completo, evento `password.reset.requested` e o risco aceito do token no Kafka em
+[usuarios-service/README.md](../usuarios-service/README.md); o envio do e-mail em
+[notificacao-service/README.md](../notificacao-service/README.md#e-mail-de-redefinição-de-senha).
 
 ## Conteúdo do token
 

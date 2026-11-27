@@ -114,7 +114,7 @@ class ConsumidoresStreamTest {
     private static String[] esperasCurtas() {
         List<String> argumentos = new ArrayList<>(List.of("--spring.jmx.enabled=false"));
         for (String funcao : List.of("gradePosted", "attendanceRecorded", "enrollmentCreated", "enrollmentUpdated",
-                "studentCreated", "teacherAssigned", "staffCreated", "scheduleUpdated")) {
+                "studentCreated", "teacherAssigned", "staffCreated", "scheduleUpdated", "passwordResetRequested")) {
             String consumidor = "--spring.cloud.stream.bindings." + funcao + "-in-0.consumer.";
             argumentos.add(consumidor + "back-off-initial-interval=10");
             argumentos.add(consumidor + "back-off-max-interval=20");

@@ -130,11 +130,16 @@ services:
       DB_USERNAME: usuarios
       DB_PASSWORD: usuarios
       JWT_SECRET: distrischool-segredo-de-desenvolvimento-local
+      # Outbox do evento password.reset.requested (o pedido funciona mesmo com o Kafka fora do ar)
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      # Endereco do portal no link de redefinicao de senha enviado por e-mail
+      FRONTEND_URL: http://localhost:5173
     healthcheck:
       <<: *spring-healthcheck
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8083/actuator/health/readiness"]
     depends_on:
       postgres-usuarios: { condition: service_healthy }
+      kafka: { condition: service_healthy }
 
   gestao-administrativa-service:
     build: ./gestao-administrativa-service
@@ -183,6 +188,10 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       # Mesmo segredo do usuarios-service: este servico tambem valida o token (API REST e WebSocket)
       JWT_SECRET: distrischool-segredo-de-desenvolvimento-local
+      # E-mail de redefinicao de senha pelo Mailpit (SMTP sem autenticacao)
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: "1025"
+      MAIL_REMETENTE: DistriSchool <nao-responda@distrischool.local>
     # Porta publicada para o modo de desenvolvimento do frontend: o proxy do Vite manda o /ws
     # (WebSocket) direto para ca, sem passar pelo gateway
     ports: ["8084:8084"]
@@ -192,6 +201,24 @@ services:
     depends_on:
       postgres-notificacao: { condition: service_healthy }
       kafka: { condition: service_healthy }
+      # Sem o Mailpit o servico sobe assim mesmo; o envio do e-mail e repetido e vai para a DLT
+      mailpit: { condition: service_started }
+
+  # SMTP de desenvolvimento: guarda os e-mails enviados (nenhum sai para a internet) e os mostra em
+  # http://localhost:8025 (API em /api/v1, usada pelo scripts/e2e.ps1)
+  mailpit:
+    image: axllent/mailpit:v1.33.1
+    restart: unless-stopped
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+    environment:
+      MP_MAX_MESSAGES: "500"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   frontend:
     build: ./frontend

@@ -38,6 +38,31 @@ describe('gateway API client', () => {
     clearSession();
   });
 
+  it('never sends the stored token to the public password recovery routes, nor treats their 401 as an expired session', async () => {
+    saveSession({
+      token: 'token-vencido',
+      expiraEm: new Date(Date.now() + 60_000).toISOString(),
+      usuario: { id: 1, nome: 'Coordenação', email: 'coordenacao@distrischool.com', perfil: 'ADMIN', referenciaId: null }
+    });
+    const headers: (string | null)[] = [];
+    server.use(
+      http.post('/api/auth/esqueci-senha', ({ request }) => {
+        headers.push(request.headers.get('Authorization'));
+        return HttpResponse.json({ mensagem: 'ok' }, { status: 202 });
+      }),
+      http.post('/api/auth/redefinir-senha', ({ request }) => {
+        headers.push(request.headers.get('Authorization'));
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+
+    await expect(api.post('/auth/esqueci-senha', { email: 'a@b.c' })).resolves.toEqual({ mensagem: 'ok' });
+    await expect(api.post('/auth/redefinir-senha', { token: 't', senha: '123456' })).resolves.toBeUndefined();
+
+    expect(headers).toEqual([null, null]);
+    clearSession();
+  });
+
   it('throws a 409 ApiProblem without changing caller state', async () => {
     server.use(http.patch('/api/matriculas/4/status', () => HttpResponse.json({ status: 409, detail: 'Matrícula já encerrada' }, { status: 409 })));
     const formValues = { status: 'TRANCADA', motivo: 'Mudança de turno' };

@@ -152,6 +152,21 @@ kubectl port-forward -n distrischool svc/gestao-escolar-service 8082:8082
 As APIs ficam em `http://localhost:8081/api/...` e `http://localhost:8082/api/...`, e o Actuator
 em `/actuator/health` de cada porta.
 
+## E-mail (Mailpit)
+
+O e-mail de redefinição de senha sai do `notificacao-service` pelo Mailpit (`k8s/base/mailpit/`,
+imagem `axllent/mailpit:v1.33.1`), um SMTP de desenvolvimento que guarda as mensagens sem
+entregá-las. O SMTP (`mailpit:1025`) e o remetente vêm do ConfigMap `notificacao-config`; o
+`usuarios-service` ganhou `KAFKA_BOOTSTRAP_SERVERS` e `FRONTEND_URL` no `usuarios-config` (o link
+do e-mail aponta para o portal no Vite, `http://localhost:5173`). A interface web não fica no
+Ingress:
+
+```sh
+kubectl port-forward -n distrischool svc/mailpit 8025
+```
+
+E abra `http://localhost:8025`. As mensagens ficam no pod e somem num reinício.
+
 ## Monitoramento
 
 O Prometheus e o Grafana não ficam no Ingress; o acesso é por port-forward (um terminal para cada):

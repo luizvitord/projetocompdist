@@ -5,6 +5,8 @@ import { NotFoundPage } from './NotFoundPage';
 import { RequireAuth } from '../features/auth/RequireAuth';
 import { RequireAdmin, RequireCoordenacao, RequirePortal } from '../features/auth/RequirePerfil';
 import { LoginPage } from '../features/auth/LoginPage';
+import { EsqueciSenhaPage } from '../features/auth/EsqueciSenhaPage';
+import { RedefinirSenhaPage } from '../features/auth/RedefinirSenhaPage';
 import { PortalPage } from '../features/portal/PortalPage';
 import { DashboardPage } from '../features/dashboard/DashboardPage';
 import { AlunosPage } from '../features/alunos/AlunosPage';
@@ -37,6 +39,9 @@ const coordenacaoRoutes: RouteObject[] = [
 /** Árvore de rotas do portal; os testes a montam num MemoryRouter. */
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage /> },
+  // Públicas: recuperação de senha pelo link enviado por e-mail
+  { path: '/esqueci-senha', element: <EsqueciSenhaPage /> },
+  { path: '/redefinir-senha', element: <RedefinirSenhaPage /> },
   { element: <RequireAuth />, children: [
     { element: <RequirePortal />, children: [{ element: <PortalShell />, children: [{ path: '/portal', element: <PortalPage /> }] }] },
     { element: <RequireCoordenacao />, children: [{ element: <AppShell />, children: coordenacaoRoutes }] }

@@ -1,6 +1,8 @@
 package com.distrischool.notificacao.evento;
 
 import com.distrischool.notificacao.common.MensagemInvalidaException;
+import com.distrischool.notificacao.email.EmailRedefinicaoSenhaService;
+import com.distrischool.notificacao.email.PasswordResetRequestedMessage;
 import com.distrischool.notificacao.nomes.CacheNomesService;
 import com.distrischool.notificacao.nomes.ScheduleUpdatedMessage;
 import com.distrischool.notificacao.notificacao.Destinatario;
@@ -46,6 +48,7 @@ class ProcessadorEventosTest {
 
     private InsercaoEmMemoria insercao;
     private CacheNomesService cacheNomes;
+    private EmailRedefinicaoSenhaService emailRedefinicao;
     private ProcessadorEventos processador;
 
     @BeforeEach
@@ -58,8 +61,9 @@ class ProcessadorEventosTest {
                 new NotificacaoMetricas(new SimpleMeterRegistry()), mock(ApplicationEventPublisher.class),
                 mock(PlatformTransactionManager.class), Clock.systemUTC());
         LeitorEventos leitor = new LeitorEventos();
+        emailRedefinicao = mock(EmailRedefinicaoSenhaService.class);
         processador = new ProcessadorEventos(new MapeadorEventos(leitor, cacheNomes), leitor, cacheNomes,
-                notificacaoService);
+                notificacaoService, emailRedefinicao);
     }
 
     /** Registro como o binder Kafka entrega: payload e chave em bytes. */
@@ -68,6 +72,23 @@ class ProcessadorEventosTest {
                 .setHeader(KafkaHeaders.RECEIVED_KEY, chave.getBytes(StandardCharsets.UTF_8))
                 .setHeader(KafkaHeaders.OFFSET, offset)
                 .build();
+    }
+
+    @Test
+    void pedidoDeRedefinicaoDeSenhaSoEnviaEmailSemGerarNotificacao() {
+        String payload = """
+                {"eventId":"3f2c1d7e-9a4b-4c1e-8f00-1234567890ab","occurredAt":"2026-11-27T12:00:00Z",\
+                "usuarioId":12,"nome":"Ana Souza","email":"ana@escola.test",\
+                "linkRedefinicao":"http://localhost:5173/redefinir-senha?token=abc",\
+                "expiraEm":"2026-11-27T12:30:00Z","campoNovo":1}""";
+
+        processador.processar(KafkaTopics.PASSWORD_RESET_REQUESTED, registro("12", payload, 1L));
+
+        ArgumentCaptor<PasswordResetRequestedMessage> lido = ArgumentCaptor.forClass(PasswordResetRequestedMessage.class);
+        verify(emailRedefinicao).processar(lido.capture());
+        assertThat(lido.getValue().usuarioId()).isEqualTo(12L);
+        assertThat(lido.getValue().expiraEm()).isEqualTo(Instant.parse("2026-11-27T12:30:00Z"));
+        assertThat(insercao.gravadas()).isEmpty();
     }
 
     @Test

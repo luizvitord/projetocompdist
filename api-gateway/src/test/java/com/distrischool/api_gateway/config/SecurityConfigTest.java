@@ -75,6 +75,15 @@ class SecurityConfigTest {
         assertThat(send("GET", "/actuator/health/liveness", null)).isEqualTo(200);
     }
 
+    @Test
+    void passwordRecoveryDoesNotNeedTokenButOnlyForPost() throws Exception {
+        assertThat(send("POST", "/api/auth/esqueci-senha", null)).isEqualTo(200);
+        assertThat(send("POST", "/api/auth/redefinir-senha", null)).isEqualTo(200);
+        // Only the two POSTs are public: other methods and other /api/auth paths still need a token
+        assertThat(send("GET", "/api/auth/esqueci-senha", null)).isEqualTo(401);
+        assertThat(send("POST", "/api/auth/outra-rota", null)).isEqualTo(401);
+    }
+
     /** Prometheus scrapes the gateway without a token; a missing registry used to turn this into 401. */
     @Test
     void prometheusEndpointIsOpenAndExposesHttpHistogramBuckets() throws Exception {

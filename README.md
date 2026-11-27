@@ -7,11 +7,12 @@ Plataforma de gestão escolar com quatro microsserviços (gestão administrativa
 | `api-gateway` | 8080 | Entrada única; valida o JWT e aplica as permissões por perfil |
 | `gestao-administrativa-service` | 8081 | Professores, técnicos, turmas e disciplinas |
 | `gestao-escolar-service` | 8082 | Alunos, matrículas, frequência, notas e boletim |
-| `usuarios-service` | 8083 | Login e emissão do JWT |
+| [`usuarios-service`](usuarios-service/README.md) | 8083 | Login, emissão do JWT e recuperação de senha por e-mail |
 | [`notificacao-service`](notificacao-service/README.md) | 8084 | Serviço de Comunicação: notificações a partir dos eventos do Kafka (Spring Cloud Stream), entregues em tempo real por WebSocket |
 | `frontend` | 5173 | Portal (React + Vite) |
 | Prometheus | 9090 | Coleta das métricas e regras de alerta |
 | Grafana | 3001 | Dashboard **DistriSchool — Visão geral** |
+| Mailpit | 8025 (web) / 1025 (SMTP) | SMTP de desenvolvimento: guarda os e-mails enviados e os mostra no navegador |
 
 ## Executar localmente
 
@@ -22,6 +23,19 @@ Para desenvolvimento do frontend: inicie a infraestrutura e os serviços, depois
 Login: `coordenacao@distrischool.com` / `123456` (administrador criado pela migration do `usuarios-service`). O login devolve um JWT que o API Gateway exige em todas as rotas `/api`; perfis e permissões estão em [docs/AUTENTICACAO.md](docs/AUTENTICACAO.md).
 
 `scripts/e2e.ps1` testa todas as funcionalidades de ponta a ponta pelo gateway, contra o Compose no ar: autenticação e perfis, cadastros, matrículas, frequência, notas e boletim, notificações (inclusive em tempo real), Kafka, tolerância a falhas e observabilidade. Roda no Windows PowerShell 5.1 e no PowerShell 7, leva uns 5 minutos e gera um relatório JUnit; seções, parâmetros e cobertura em [scripts/README.md](scripts/README.md).
+
+## Recuperação de senha
+
+Na tela de login, **Esqueci minha senha** leva a `/esqueci-senha`. O usuário informa o e-mail e
+recebe um link de uso único, válido por 30 minutos (`/redefinir-senha?token=...`), para criar uma
+nova senha; as sessões abertas com a senha antiga caem. A resposta é a mesma para e-mails
+cadastrados ou não. O e-mail é enviado pelo `notificacao-service` a partir do evento
+`password.reset.requested` do `usuarios-service` (outbox + Kafka).
+
+Para demonstrar: crie uma conta em **Usuários** (ou use uma de teste; trocar a senha da coordenação
+quebraria o `scripts/e2e.ps1`), peça a redefinição para o e-mail dela, abra o Mailpit em
+`http://localhost:8025`, clique no link do e-mail, defina a nova senha e entre com ela.
+Detalhes e o risco aceito do token no Kafka em [usuarios-service/README.md](usuarios-service/README.md).
 
 ## Portal do aluno e do responsável
 
@@ -80,11 +94,12 @@ Use `kubectl apply -k k8s/overlays/minikube`. O Ingress expõe o API Gateway par
 | Documento | Assunto |
 |---|---|
 | [docs/EXECUTAR-FRONTEND-API-GATEWAY.md](docs/EXECUTAR-FRONTEND-API-GATEWAY.md) | Executar o portal e o API Gateway |
-| [docs/AUTENTICACAO.md](docs/AUTENTICACAO.md) | Login, JWT, perfis e permissões |
+| [docs/AUTENTICACAO.md](docs/AUTENTICACAO.md) | Login, JWT, perfis, permissões e recuperação de senha |
 | [docs/NOTIFICACOES.md](docs/NOTIFICACOES.md) | Arquitetura das notificações |
 | [docs/MONITORAMENTO.md](docs/MONITORAMENTO.md) | Métricas, dashboard e alertas |
 | [load-tests/README.md](load-tests/README.md) | Testes de carga com JMeter |
 | [scripts/README.md](scripts/README.md) | Teste de ponta a ponta (`e2e.ps1`): seções, parâmetros e cobertura |
 | [docs/E2E-PROBLEMAS.md](docs/E2E-PROBLEMAS.md) | Divergências entre o documentado e o real encontradas pelo e2e |
 | [k8s/README.md](k8s/README.md) | Implantação no Kubernetes (minikube) |
-| [notificacao-service/README.md](notificacao-service/README.md) | Detalhes do `notificacao-service` |
+| [usuarios-service/README.md](usuarios-service/README.md) | Endpoints, recuperação de senha e o evento `password.reset.requested` |
+| [notificacao-service/README.md](notificacao-service/README.md) | Detalhes do `notificacao-service` (notificações e e-mail) |

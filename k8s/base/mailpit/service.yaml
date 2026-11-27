@@ -1,0 +1,19 @@
+# SMTP (1025) para o notificacao-service e interface web (8025), acessada por port-forward:
+# kubectl port-forward -n distrischool svc/mailpit 8025 (nao fica no Ingress)
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  labels:
+    app.kubernetes.io/name: mailpit
+    app.kubernetes.io/part-of: distrischool
+spec:
+  selector:
+    app.kubernetes.io/name: mailpit
+  ports:
+    - name: smtp
+      port: 1025
+      targetPort: smtp
+    - name: http
+      port: 8025
+      targetPort: http

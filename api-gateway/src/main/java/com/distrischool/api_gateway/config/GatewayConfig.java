@@ -1,7 +1,7 @@
 package com.distrischool.api_gateway.config;
 
 import com.distrischool.api_gateway.resiliencia.IndisponibilidadeFilter;
-import com.distrischool.api_gateway.resiliencia.LoginRateLimitFilter;
+import com.distrischool.api_gateway.resiliencia.RateLimitPorIpFilter;
 import com.distrischool.api_gateway.resiliencia.ResilienciaProperties;
 import com.distrischool.api_gateway.resiliencia.RetryGetFilter;
 import org.springframework.context.annotation.Bean;
@@ -24,8 +24,9 @@ import static org.springframework.web.servlet.function.RequestPredicates.path;
  *   <li>{@link RetryGetFilter}: novas tentativas só para GET;</li>
  *   <li>o proxy HTTP, com os timeouts de {@code spring.http.clients.*}.</li>
  * </ol>
- * O login ainda passa antes pelo {@link LoginRateLimitFilter}, para que tentativas bloqueadas não
- * cheguem ao usuarios-service nem contem no circuito.
+ * O login e as rotas de recuperação de senha passam antes pelo {@link RateLimitPorIpFilter} (um
+ * limite por rota), para que tentativas bloqueadas não cheguem ao usuarios-service nem contem no
+ * circuito.
  */
 @Configuration
 public class GatewayConfig {
@@ -64,7 +65,10 @@ public class GatewayConfig {
                                 .or(path("/api/usuarios/**"))
                                 .or(path("/usuarios/**")), http())
                 .before(uri(properties.usuariosUrl()))
-                .filter(new LoginRateLimitFilter(resiliencia.login()).andThen(resiliente("usuarios", resiliencia)))
+                .filter(RateLimitPorIpFilter.login(resiliencia.login())
+                        .andThen(RateLimitPorIpFilter.esqueciSenha(resiliencia.esqueciSenha()))
+                        .andThen(RateLimitPorIpFilter.redefinirSenha(resiliencia.redefinirSenha()))
+                        .andThen(resiliente("usuarios", resiliencia)))
                 .build();
     }
 

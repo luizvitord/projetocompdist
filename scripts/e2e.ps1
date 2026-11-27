@@ -12,6 +12,7 @@
     Secoes (ids para -Secoes), na ordem em que rodam:
       login            Login, 401 sem token / com token adulterado / senha errada
       perfis           Usuarios (CRUD) e a tabela de permissoes por perfil
+      recuperacao-senha  Esqueci minha senha: e-mail no Mailpit, redefinicao, uso unico do token
       infra            Health e readiness, Swagger pelo gateway, Prometheus e Grafana
       administrativa   Disciplinas, professores, tecnicos e turmas; replica no gestao-escolar
       alunos           Alunos (CRUD, filtros, numero de matricula)
@@ -51,6 +52,10 @@
 .PARAMETER WebSocketUrl
     WebSocket das notificacoes, pelo nginx do frontend. Padrao: ws://localhost:5173/ws
 
+.PARAMETER MailpitUrl
+    API do Mailpit (e-mails de redefinicao de senha). Padrao: http://localhost:8025. Fora do ar, a
+    secao recuperacao-senha fica [PULADO].
+
 .PARAMETER PrometheusUrl
     Padrao: http://localhost:9090. Fora do ar, as verificacoes do Prometheus ficam [PULADO].
 
@@ -72,6 +77,7 @@ param(
     [string[]]$Secoes = @(),
     [switch]$PularResiliencia,
     [string]$WebSocketUrl = 'ws://localhost:5173/ws',
+    [string]$MailpitUrl = 'http://localhost:8025',
     [string]$PrometheusUrl = 'http://localhost:9090',
     [string]$GrafanaUrl = 'http://localhost:3001',
     [string]$GrafanaUsuario = 'admin',
@@ -90,6 +96,7 @@ $OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 
 $GatewayUrl = $GatewayUrl.TrimEnd('/')
 $PrometheusUrl = $PrometheusUrl.TrimEnd('/')
+$MailpitUrl = $MailpitUrl.TrimEnd('/')
 $GrafanaUrl = $GrafanaUrl.TrimEnd('/')
 if (-not $ResultadoXml) { $ResultadoXml = Join-Path $PSScriptRoot 'e2e-resultado.xml' }
 $EmailCoordenacao = 'coordenacao@distrischool.com'
@@ -108,7 +115,7 @@ $Ctx = @{
 }
 
 $PastaModulos = Join-Path $PSScriptRoot 'e2e'
-foreach ($modulo in @('Nucleo', 'Http', 'Docker', 'Dados', 'Stomp', 'SecaoLogin', 'SecaoPerfis', 'SecaoInfra', 'SecaoAdministrativa', 'SecaoEscolar', 'SecaoBusca', 'SecaoFluxo', 'SecaoNotificacoes',
+foreach ($modulo in @('Nucleo', 'Http', 'Docker', 'Dados', 'Stomp', 'SecaoLogin', 'SecaoPerfis', 'SecaoRecuperacaoSenha', 'SecaoInfra', 'SecaoAdministrativa', 'SecaoEscolar', 'SecaoBusca', 'SecaoFluxo', 'SecaoNotificacoes',
                       'SecaoResiliencia', 'SecaoRateLimit')) {
     . (Join-Path $PastaModulos ($modulo + '.ps1'))
 }
@@ -117,6 +124,7 @@ foreach ($modulo in @('Nucleo', 'Http', 'Docker', 'Dados', 'Stomp', 'SecaoLogin'
 $Catalogo = @(
     @{ Id = 'login';                      Nome = 'Login e JWT';                                       Funcao = 'Invoke-SecaoLogin';                     ParaContainers = $false }
     @{ Id = 'perfis';                     Nome = 'Usuarios e perfis de acesso';                       Funcao = 'Invoke-SecaoPerfis';                    ParaContainers = $false }
+    @{ Id = 'recuperacao-senha';          Nome = 'Recuperacao de senha por e-mail';                   Funcao = 'Invoke-SecaoRecuperacaoSenha';          ParaContainers = $false }
     @{ Id = 'infra';                      Nome = 'Infraestrutura e observabilidade';                  Funcao = 'Invoke-SecaoInfra';                     ParaContainers = $false }
     @{ Id = 'administrativa';             Nome = 'Gestao administrativa';                             Funcao = 'Invoke-SecaoAdministrativa';            ParaContainers = $false }
     @{ Id = 'alunos';                     Nome = 'Alunos';                                            Funcao = 'Invoke-SecaoAlunos';                    ParaContainers = $false }

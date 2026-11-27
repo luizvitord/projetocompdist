@@ -12,12 +12,13 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => { server.resetHandlers(); clearSession(); });
 afterAll(() => server.close());
 
-function renderLogin() {
+function renderLogin(state?: unknown) {
   const router = createMemoryRouter([
     { path: '/login', element: <LoginPage /> },
     { path: '/dashboard', element: <h1>Painel da coordenação</h1> },
-    { path: '/portal', element: <h1>Portal do aluno</h1> }
-  ], { initialEntries: ['/login'] });
+    { path: '/portal', element: <h1>Portal do aluno</h1> },
+    { path: '/esqueci-senha', element: <h1>Esqueci minha senha</h1> }
+  ], { initialEntries: [{ pathname: '/login', state }] });
   render(<RouterProvider router={router} />);
 }
 
@@ -64,6 +65,20 @@ describe('LoginPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Email ou senha inválidos');
     expect(getSession()).toBeNull();
+  });
+
+  it('links to the password recovery page', async () => {
+    renderLogin();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Esqueci minha senha' }));
+
+    expect(await screen.findByRole('heading', { name: 'Esqueci minha senha' })).toBeVisible();
+  });
+
+  it('shows the success message after a password reset', () => {
+    renderLogin({ mensagem: 'Senha redefinida. Entre com a nova senha.' });
+
+    expect(screen.getByRole('status')).toHaveTextContent('Senha redefinida. Entre com a nova senha.');
   });
 
   it('tells how long to wait when the gateway limits login attempts', async () => {

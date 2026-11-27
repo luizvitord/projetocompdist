@@ -17,11 +17,15 @@ public final class KafkaTopics {
     public static final String STAFF_CREATED = "staff.created";
     public static final String SCHEDULE_UPDATED = "schedule.updated";
 
+    // usuarios-service: e-mail com o link de redefinição de senha (não gera notificação)
+    public static final String PASSWORD_RESET_REQUESTED = "password.reset.requested";
+
     /** Sufixo da DLT, a mesma convenção do gestao-escolar-service ({@code <tópico>.DLT}). */
     public static final String SUFIXO_DLT = ".DLT";
 
     public static final List<String> TODOS = List.of(GRADE_POSTED, ATTENDANCE_RECORDED, ENROLLMENT_CREATED,
-            ENROLLMENT_UPDATED, STUDENT_CREATED, TEACHER_ASSIGNED, STAFF_CREATED, SCHEDULE_UPDATED);
+            ENROLLMENT_UPDATED, STUDENT_CREATED, TEACHER_ASSIGNED, STAFF_CREATED, SCHEDULE_UPDATED,
+            PASSWORD_RESET_REQUESTED);
 
     private KafkaTopics() {
     }

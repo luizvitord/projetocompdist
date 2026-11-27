@@ -36,11 +36,17 @@ function pathWithQuery(path: string, query?: Record<string, QueryValue>) {
   return `${url.pathname}${url.search}`;
 }
 
-function requestHeaders(body: unknown): Record<string, string> {
+/**
+ * Rotas públicas do usuarios-service (o gateway as libera sem token). Elas nunca levam o token: um
+ * token vencido guardado no navegador faria o gateway responder 401 antes de chegar ao serviço.
+ */
+const PUBLIC_PATHS = new Set(['/auth/login', '/auth/esqueci-senha', '/auth/redefinir-senha']);
+
+function requestHeaders(path: string, body: unknown): Record<string, string> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const token = getSession()?.token;
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (token && !PUBLIC_PATHS.has(path)) headers.Authorization = `Bearer ${token}`;
   return headers;
 }
 
@@ -99,14 +105,14 @@ const NETWORK_ERROR = Symbol('network-error');
  * propaga o erro original (AbortError), como antes; timeout vira ApiProblem e não é repetido (o
  * servidor pode estar processando a requisição).
  */
-async function attempt(method: string, url: string, body: unknown, options?: RequestOptions) {
+async function attempt(method: string, path: string, url: string, body: unknown, options?: RequestOptions) {
   const timeout = AbortSignal.timeout(options?.timeoutMs ?? REQUEST_TIMEOUT_MS);
   const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   try {
     return await fetch(url, {
       method,
       signal,
-      headers: requestHeaders(body),
+      headers: requestHeaders(path, body),
       body: body === undefined ? undefined : JSON.stringify(body)
     });
   } catch (error) {
@@ -125,7 +131,7 @@ async function request<T>(method: string, path: string, body?: unknown, options?
 
   let response: Response;
   for (let tries = 0; ; tries += 1) {
-    const result = await attempt(method, url, body, options);
+    const result = await attempt(method, path, url, body, options);
     const canRetry = tries < retries;
     if (result === NETWORK_ERROR) {
       if (!canRetry) throw problemWithoutResponse(NETWORK_MESSAGE);
@@ -143,8 +149,8 @@ async function request<T>(method: string, path: string, body?: unknown, options?
   }
 
   // Token ausente, inválido ou expirado: o gateway responde 401 e é preciso entrar de novo.
-  // No próprio login, 401 significa só senha errada e a tela mostra o erro.
-  if (response.status === 401 && path !== '/auth/login') {
+  // Nas rotas públicas (login, recuperação de senha), 401 não é sessão vencida e a tela mostra o erro.
+  if (response.status === 401 && !PUBLIC_PATHS.has(path)) {
     clearSession();
     window.location.assign('/login');
   }

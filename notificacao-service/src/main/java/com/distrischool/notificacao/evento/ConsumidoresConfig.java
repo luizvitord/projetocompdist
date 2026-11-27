@@ -60,4 +60,9 @@ public class ConsumidoresConfig {
     Consumer<Message<byte[]>> scheduleUpdated(ProcessadorEventos processador) {
         return mensagem -> processador.processar(KafkaTopics.SCHEDULE_UPDATED, mensagem);
     }
+
+    @Bean
+    Consumer<Message<byte[]>> passwordResetRequested(ProcessadorEventos processador) {
+        return mensagem -> processador.processar(KafkaTopics.PASSWORD_RESET_REQUESTED, mensagem);
+    }
 }

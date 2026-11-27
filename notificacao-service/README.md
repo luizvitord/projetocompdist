@@ -12,6 +12,7 @@ e coordenação.
 | JWT | `JWT_SECRET`, o mesmo do `usuarios-service` e do `api-gateway` |
 | Swagger | `/notificacao/swagger-ui.html` e `/notificacao/v3/api-docs` |
 | WebSocket | `/ws` (STOMP) |
+| E-mail (SMTP) | `SPRING_MAIL_HOST` (padrão `localhost`), `SPRING_MAIL_PORT` (padrão `1025`), `MAIL_REMETENTE` (padrão `DistriSchool <nao-responda@distrischool.local>`) |
 
 ## Eventos consumidos
 
@@ -30,6 +31,7 @@ quando um deles marca uma como lida, ela fica lida para todos).
 | `teacher.assigned` | administrativa | `PROFESSOR` do `professorId` | "Você foi atribuído à turma 9º Ano A" |
 | `staff.created` | administrativa | `ADMIN` | "Técnico administrativo cadastrado: João Lima (Secretaria)" |
 | `schedule.updated` | administrativa | — | Só atualiza o cache de nomes |
+| `password.reset.requested` | usuarios | — (e-mail ao próprio usuário) | E-mail "DistriSchool – redefinição de senha" com o link; não gera notificação (veja abaixo) |
 
 O JSON é lido sem as classes dos produtores (`evento/Mensagens.java`), só com os campos usados;
 campos desconhecidos são ignorados.
@@ -69,6 +71,35 @@ A entrega do Kafka é "pelo menos uma vez" e os eventos não têm id. Cada notif
 (`evento_hash`, `destinatario_perfil`, `destinatario_referencia_id`) impede a duplicata; a inserção
 usa `ON CONFLICT DO NOTHING`. O índice é criado com `NULLS NOT DISTINCT`: sem isso, as linhas de
 `ADMIN` (referência nula) nunca entrariam em conflito.
+
+## E-mail de redefinição de senha
+
+O `usuarios-service` publica `password.reset.requested` (pela outbox) quando um usuário ativo pede
+o link em `/esqueci-senha`. O consumidor `passwordResetRequested` (mesmo grupo, 3 tentativas com
+espera de 1 s e 2 s e DLT `password.reset.requested.DLT`, como os outros) envia um e-mail com
+versão HTML e texto: assunto "DistriSchool – redefinição de senha", o link e o horário de
+expiração no fuso de São Paulo (`email/EmailRedefinicaoSenhaService`).
+
+- **Idempotência pelo `eventId`.** Este evento tem id próprio. O envio é registrado na tabela
+  `email_enviado` (migration V2, chave `event_id`, só ids e horário, sem endereço) na mesma
+  transação: `INSERT ... ON CONFLICT DO NOTHING`; um evento já registrado não é enviado de novo.
+  Uma reentrega simultânea espera o commit da primeira por causa da chave primária.
+- **Falha do SMTP.** A exceção desfaz o registro, o binder tenta de novo e, esgotadas as
+  tentativas, o evento vai para a DLT; reprocessado de lá com o SMTP de volta, o e-mail sai
+  normalmente. Única janela de duplicidade (registrada como risco aceito): o servidor SMTP aceitar a
+  mensagem e o pod cair antes do commit; o usuário recebe o mesmo link duas vezes, e o token
+  continua de uso único.
+- **Evento vencido.** Um evento que chega depois de `expiraEm` (ex.: o serviço ficou fora do ar
+  mais de 30 minutos) não é enviado, porque o link já não funcionaria.
+- **Contrato.** Campos obrigatórios: `eventId`, `usuarioId`, `email`, `linkRedefinicao`
+  (`http://` ou `https://`) e `expiraEm`; sem eles, ou com um endereço mal formado, o evento vai
+  direto para a DLT, sem novas tentativas.
+- **LGPD.** Os logs trazem só o `eventId` e o id do usuário. A mensagem de erro do SMTP (que pode
+  citar o endereço) não é repassada: só o tipo da exceção. O `toString()` do evento lido omite
+  nome, e-mail e link.
+- **SMTP.** No Docker Compose e no minikube é o Mailpit (sem autenticação, interface em
+  `http://localhost:8025`). Um SMTP real usaria `SPRING_MAIL_USERNAME` e `SPRING_MAIL_PASSWORD`
+  vindos de um Secret, com STARTTLS (`spring.mail.properties.mail.smtp.starttls.enable=true`).
 
 ## API REST
 
@@ -136,6 +167,8 @@ frontend busca a contagem de não lidas a cada conexão.
 | `notificacoes_criadas_total{tipo}` | Notificações gravadas (reentregas não contam) |
 | `notificacoes_enviadas_total{canal="websocket"}` | Entregas em tempo real |
 | `websocket_sessoes_ativas` | Sessões WebSocket abertas na réplica |
+| `emails_enviados_total{tipo="REDEFINICAO_SENHA"}` | E-mails aceitos pelo SMTP (reentregas não contam) |
+| `emails_falhas_total{tipo="REDEFINICAO_SENHA"}` | Tentativas de envio que falharam (cada nova tentativa conta) |
 | `spring_cloud_stream_binder_kafka_offset{group,topic}` | Lag do consumidor (do binder Kafka) |
 
 ## Decisões registradas

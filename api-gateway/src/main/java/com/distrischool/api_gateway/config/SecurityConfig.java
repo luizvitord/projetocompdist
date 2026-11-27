@@ -61,6 +61,9 @@ public class SecurityConfig {
                 .cors(Customizer.withDefaults())
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        // Recuperação de senha pelo próprio usuário (sem sessão); limitadas por IP
+                        .requestMatchers(HttpMethod.POST, "/api/auth/esqueci-senha", "/api/auth/redefinir-senha")
+                                .permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info", "/actuator/prometheus").permitAll()
                         // Swagger de cada serviço
                         .requestMatchers("/administrativa/**", "/escolar/**", "/usuarios/**", "/notificacao/**")

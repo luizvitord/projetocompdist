@@ -1,5 +1,7 @@
 package com.distrischool.notificacao.evento;
 
+import com.distrischool.notificacao.email.EmailRedefinicaoSenhaService;
+import com.distrischool.notificacao.email.PasswordResetRequestedMessage;
 import com.distrischool.notificacao.nomes.CacheNomesService;
 import com.distrischool.notificacao.nomes.ScheduleUpdatedMessage;
 import com.distrischool.notificacao.notificacao.NotificacaoCriada;
@@ -16,7 +18,7 @@ import java.util.List;
 
 /**
  * Ponto de entrada de todos os eventos consumidos. O {@code schedule.updated} só atualiza o cache
- * de nomes; os demais geram notificações.
+ * de nomes e o {@code password.reset.requested} só envia um e-mail; os demais geram notificações.
  * <p>
  * Qualquer exceção sai daqui para o binder, que tenta de novo e, por fim, envia o registro para a
  * DLT. Os logs trazem só tópico, chave e quantidades: os payloads têm dados de alunos.
@@ -30,6 +32,7 @@ public class ProcessadorEventos {
     private final LeitorEventos leitor;
     private final CacheNomesService cacheNomes;
     private final NotificacaoService notificacaoService;
+    private final EmailRedefinicaoSenhaService emailRedefinicaoSenha;
 
     public void processar(String topico, Message<byte[]> mensagem) {
         String chave = chave(mensagem);
@@ -37,6 +40,10 @@ public class ProcessadorEventos {
 
         if (KafkaTopics.SCHEDULE_UPDATED.equals(topico)) {
             cacheNomes.aplicar(leitor.ler(topico, payload, ScheduleUpdatedMessage.class));
+            return;
+        }
+        if (KafkaTopics.PASSWORD_RESET_REQUESTED.equals(topico)) {
+            emailRedefinicaoSenha.processar(leitor.ler(topico, payload, PasswordResetRequestedMessage.class));
             return;
         }
         List<NovaNotificacao> novas = mapeador.mapear(topico, payload);
