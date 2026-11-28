@@ -123,7 +123,7 @@ class SecurityConfigTest {
     @Test
     void adminAndProfessorReadEverything() throws Exception {
         String[] paths = {
-                "/api/alunos?size=5", "/api/alunos/7", "/api/alunos/7/boletim?anoLetivo=2026",
+                "/api/alunos?size=5", "/api/alunos/7", "/api/alunos/7/boletim?anoLetivo=2026", "/api/alunos/7/notas?anoLetivo=2026",
                 "/api/frequencias/alunos/7?anoLetivo=2026", "/api/matriculas", "/api/matriculas?turmaId=3",
                 "/api/turmas", "/api/turmas/3", "/api/professores", "/api/tecnicos", "/api/disciplinas",
                 "/api/avaliacoes", "/api/avaliacoes/5/notas", "/api/avaliacoes/5/notas/relatorio?formato=csv", "/api/notas/9/historico",

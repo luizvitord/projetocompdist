@@ -42,6 +42,8 @@ final class LeituraPorPerfilAuthorizationManager implements AuthorizationManager
     private static final Pattern[] ROTAS_DO_ALUNO = {
             Pattern.compile("/api/alunos/" + ID),
             Pattern.compile("/api/alunos/" + ID + "/boletim"),
+            // Boletim detalhado: cada avaliação com a nota do aluno
+            Pattern.compile("/api/alunos/" + ID + "/notas"),
             Pattern.compile("/api/frequencias/alunos/" + ID),
     };
 

@@ -86,6 +86,7 @@ RESPONSAVEL) nos outros serviços, e vai no token. Para ALUNO e RESPONSAVEL, o g
 |---|---|
 | `GET /api/alunos/{id}` | `{id}` == `referenciaId` |
 | `GET /api/alunos/{id}/boletim` | `{id}` == `referenciaId` |
+| `GET /api/alunos/{id}/notas` (boletim detalhado) | `{id}` == `referenciaId` |
 | `GET /api/frequencias/alunos/{id}` | `{id}` == `referenciaId` |
 | `GET /api/matriculas` | parâmetro `alunoId` presente uma única vez e igual a `referenciaId`; além dele, só `anoLetivo`, `status` e a paginação (`page`, `size`, `sort`) |
 | `GET /api/turmas/{id}/horarios` | qualquer turma, sem parâmetros (a grade não tem dado pessoal; o portal mostra a da turma do aluno) |

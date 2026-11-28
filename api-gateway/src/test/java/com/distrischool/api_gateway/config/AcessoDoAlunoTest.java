@@ -71,6 +71,7 @@ class AcessoDoAlunoTest {
 
         assertThat(status("/api/alunos/12", token)).isEqualTo(200);
         assertThat(status("/api/alunos/12/boletim?anoLetivo=2026", token)).isEqualTo(200);
+        assertThat(status("/api/alunos/12/notas?anoLetivo=2026", token)).isEqualTo(200);
         assertThat(status("/api/frequencias/alunos/12?anoLetivo=2026", token)).isEqualTo(200);
         assertThat(status("/api/matriculas?alunoId=12", token)).isEqualTo(200);
         assertThat(status("/api/matriculas?alunoId=12&anoLetivo=2026&status=ATIVA", token)).isEqualTo(200);
@@ -84,6 +85,7 @@ class AcessoDoAlunoTest {
 
         assertForbidden("/api/alunos/13", token);
         assertForbidden("/api/alunos/13/boletim?anoLetivo=2026", token);
+        assertForbidden("/api/alunos/13/notas?anoLetivo=2026", token);
         assertForbidden("/api/frequencias/alunos/13?anoLetivo=2026", token);
         assertForbidden("/api/matriculas?alunoId=13", token);
     }
@@ -133,7 +135,8 @@ class AcessoDoAlunoTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "/api/alunos/12abc", "/api/alunos/012", "/api/alunos/+12", "/api/alunos/12.0", "/api/alunos/%31%32",
-            "/api/alunos/12/", "/api/alunos/12/boletim/", "/api/frequencias/alunos/12/",
+            "/api/alunos/12/", "/api/alunos/12/boletim/", "/api/alunos/12/notas/", "/api/alunos/012/notas",
+            "/api/alunos/12/notas/40", "/api/alunos/13/../12/notas", "/api/frequencias/alunos/12/",
             "/api/alunos/12/../13", "/api/alunos/13/../12", "/api/alunos/12/%2E%2E/13", "/api/alunos/12%2F..%2F13",
             "/api/alunos//12", "/api/alunos/12;x=1", "/api/alunos/12/boletim%2F", "/api/alunos/99999999999999999999",
             "/api/matriculas?alunoId=12&alunoId=13", "/api/matriculas?alunoId=12&alunoId=12",
@@ -153,6 +156,7 @@ class AcessoDoAlunoTest {
         for (String token : new String[] {TestTokens.bearer(perfil), TestTokens.bearer(perfil, "12")}) {
             assertForbidden("/api/alunos/12", token);
             assertForbidden("/api/alunos/12/boletim?anoLetivo=2026", token);
+            assertForbidden("/api/alunos/12/notas?anoLetivo=2026", token);
             assertForbidden("/api/frequencias/alunos/12?anoLetivo=2026", token);
             assertForbidden("/api/matriculas?alunoId=12", token);
             assertForbidden("/api/turmas", token);

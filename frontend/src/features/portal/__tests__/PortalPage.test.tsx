@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -7,6 +7,7 @@ import { routes } from '../../../app/routes';
 import { FeedbackProvider } from '../../../components/feedback/FeedbackProvider';
 import { clearSession, saveSession } from '../../../services/session';
 import type { Perfil } from '../../../types/auth';
+import { boletim, detalhado } from '../../alunos/__tests__/boletimFixtures';
 
 vi.mock('../../notificacoes/notificacoesSocket', () => ({
   conectarNotificacoes: () => ({ desconectar: () => undefined })
@@ -39,9 +40,10 @@ beforeEach(() => {
       page: { size: 100, number: 0, totalElements: 2, totalPages: 1 }
     })),
     http.get('/api/alunos/12/boletim', ({ request }) => HttpResponse.json({
-      situacao: 'EM_ANDAMENTO',
-      disciplinas: [{ nome: `Matemática ${new URL(request.url).searchParams.get('anoLetivo')}`, mediaAnual: 8.5, situacao: 'APROVADO' }]
+      ...boletim, alunoId: 12, situacao: 'EM_ANDAMENTO',
+      disciplinas: [{ ...boletim.disciplinas[0], nome: `Matemática ${new URL(request.url).searchParams.get('anoLetivo')}`, mediaAnual: 8.5, situacao: 'APROVADO' }]
     })),
+    http.get('/api/alunos/12/notas', () => HttpResponse.json({ ...detalhado, alunoId: 12 })),
     http.get('/api/frequencias/alunos/12', () => HttpResponse.json({ geral: { percentual: 92.5, abaixoDoMinimo: false } })),
     http.get('/api/turmas/3/horarios', () => HttpResponse.json([{
       id: 40, turmaId: 3, turmaCodigo: '9A', turmaNome: '9º Ano A', disciplinaId: 5, disciplinaCodigo: 'MAT', disciplinaNome: 'Matemática',
@@ -92,9 +94,21 @@ describe('PortalPage', () => {
 
     expect(pedidosDeDados()).toEqual(expect.arrayContaining([
       '/api/alunos/12', '/api/matriculas?alunoId=12&size=100',
-      `/api/alunos/12/boletim?anoLetivo=${atual}`, `/api/frequencias/alunos/12?anoLetivo=${atual}`]));
+      `/api/alunos/12/boletim?anoLetivo=${atual}`, `/api/alunos/12/notas?anoLetivo=${atual}`, `/api/frequencias/alunos/12?anoLetivo=${atual}`]));
     // Além dos dados do aluno, só a grade e o calendário da turma dele (sem dados pessoais)
-    expect(pedidosDeDados().every((pedido) => /^\/api\/(alunos\/12(\/boletim)?\?|alunos\/12$|matriculas\?alunoId=12&|frequencias\/alunos\/12\?|turmas\/3\/horarios$|calendario\/eventos\?inicio=[\d-]+&fim=[\d-]+&turmaId=3$)/.test(pedido))).toBe(true);
+    expect(pedidosDeDados().every((pedido) => /^\/api\/(alunos\/12(\/boletim|\/notas)?\?|alunos\/12$|matriculas\?alunoId=12&|frequencias\/alunos\/12\?|turmas\/3\/horarios$|calendario\/eventos\?inicio=[\d-]+&fim=[\d-]+&turmaId=3$)/.test(pedido))).toBe(true);
+  });
+
+  it('shows the detailed report card of the linked student only', async () => {
+    login('RESPONSAVEL', 12);
+    renderAt('/portal');
+
+    const secao = await screen.findByRole('region', { name: `Notas de Ana Souza por avaliação (${atual})` });
+    const matematica = await within(secao).findByRole('article', { name: `Matemática ${atual}` });
+    expect(within(matematica).getByText('1º bimestre · média 7,40')).toBeVisible();
+    expect((within(matematica).getByText('Prova 1').closest('tr') as HTMLElement)).toHaveTextContent('8,5 de 10');
+    expect(within(within(matematica).getByText('Prova 2').closest('tr') as HTMLElement).getByText('pendente')).toBeVisible();
+    expect(pedidos.filter((pedido) => pedido.includes('/notas'))).toEqual([`/api/alunos/12/notas?anoLetivo=${atual}`]);
   });
 
   it("shows the class schedule and the calendar of the student's class", async () => {

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { BoletimDetalhado } from '../alunos/BoletimDetalhado';
 import { BoletimPanel } from '../alunos/BoletimPanel';
 import { FrequenciaAlunoPanel } from '../alunos/FrequenciaAlunoPanel';
 import { GradeECalendarioDoAluno } from './GradeECalendarioDoAluno';
@@ -60,8 +61,8 @@ export function PortalPage() {
   const textos = useMemo(() => {
     const nome = dados?.aluno.nome ?? '';
     return usuario?.perfil === 'ALUNO'
-      ? { titulo: 'Meu portal', boletim: 'Meu boletim', frequencia: 'Minha frequência' }
-      : { titulo: `Acompanhamento de ${nome}`, boletim: `Boletim de ${nome}`, frequencia: `Frequência de ${nome}` };
+      ? { titulo: 'Meu portal', boletim: 'Meu boletim', frequencia: 'Minha frequência', notas: 'Minhas notas por avaliação' }
+      : { titulo: `Acompanhamento de ${nome}`, boletim: `Boletim de ${nome}`, frequencia: `Frequência de ${nome}`, notas: `Notas de ${nome} por avaliação` };
   }, [dados, usuario?.perfil]);
 
   if (alunoId === null) {
@@ -101,6 +102,8 @@ export function PortalPage() {
             <Card><BoletimPanel alunoId={String(alunoId)} anoLetivo={ano} titulo={`${textos.boletim} (${ano})`} /></Card>
             <Card><FrequenciaAlunoPanel alunoId={String(alunoId)} anoLetivo={ano} titulo={`${textos.frequencia} (${ano})`} /></Card>
           </div>
+          {/* Só o aluno ligado à conta: o gateway recusa /alunos/{outro}/notas */}
+          <Card><BoletimDetalhado alunoId={alunoId} anoLetivo={ano} titulo={`${textos.notas} (${ano})`} /></Card>
           {turmaDoAno(dados.matriculas, ano) !== null
             ? <div className="grid gap-5 lg:grid-cols-2"><GradeECalendarioDoAluno key={turmaDoAno(dados.matriculas, ano)} turmaId={turmaDoAno(dados.matriculas, ano) as number} /></div>
             : null}
