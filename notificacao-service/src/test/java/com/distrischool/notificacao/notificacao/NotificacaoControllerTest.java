@@ -4,6 +4,8 @@ import com.distrischool.notificacao.common.RecursoNaoEncontradoException;
 import com.distrischool.notificacao.seguranca.SecurityConfig;
 import com.distrischool.notificacao.seguranca.TestTokens;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -37,6 +39,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(NotificacaoController.class)
 @Import(SecurityConfig.class)
 class NotificacaoControllerTest {
+
+    @DynamicPropertySource
+    static void segredoDoTeste(DynamicPropertyRegistry registry) {
+        registry.add("JWT_SECRET", () -> TestTokens.SEGREDO);
+    }
 
     private static final Destinatario RESPONSAVEL_12 = Destinatario.de(Perfil.RESPONSAVEL, 12L);
     private static final String TOKEN_RESPONSAVEL_12 = TestTokens.bearer("RESPONSAVEL", 12L);

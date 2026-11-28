@@ -12,10 +12,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 
-/** Assina tokens como o usuarios-service, com o segredo padrão de desenvolvimento do serviço. */
+/** Assina tokens com segredo efêmero, exclusivo desta execução dos testes. */
 public final class TestTokens {
 
-    public static final String SEGREDO = "distrischool-segredo-de-desenvolvimento-local";
+    public static final String SEGREDO = java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID();
 
     private TestTokens() {
     }

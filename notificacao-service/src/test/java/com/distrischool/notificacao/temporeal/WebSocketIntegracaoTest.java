@@ -14,6 +14,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -69,6 +71,11 @@ import static org.mockito.Mockito.when;
         classes = WebSocketIntegracaoTest.Aplicacao.class)
 class WebSocketIntegracaoTest {
 
+    @DynamicPropertySource
+    static void segredoDoTeste(DynamicPropertyRegistry registry) {
+        registry.add("JWT_SECRET", () -> TestTokens.SEGREDO);
+    }
+
     @SpringBootConfiguration
     @ImportAutoConfiguration({
             TomcatServletWebServerAutoConfiguration.class,
@@ -116,8 +123,10 @@ class WebSocketIntegracaoTest {
     }
 
     @AfterEach
-    void desconectar() {
+    void desconectar() throws InterruptedException {
         sessoesAbertas.stream().filter(StompSession::isConnected).forEach(StompSession::disconnect);
+        // O evento de desconexao e assincrono; nao deixar sessoes do teste anterior no contexto.
+        aguardarSessoesAtivas(0);
     }
 
     /** Cliente conectado e inscrito em /user/queue/notificacoes, com o que ele recebeu. */

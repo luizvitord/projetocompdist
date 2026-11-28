@@ -82,6 +82,7 @@ class GatewayConfigTest {
 
     @DynamicPropertySource
     static void gatewayUrls(DynamicPropertyRegistry registry) {
+        registry.add("JWT_SECRET", () -> TestTokens.SECRET);
         registry.add("gateway.escolar-url", () -> url(escolar));
         registry.add("gateway.administrativa-url", () -> url(administrativa));
         registry.add("gateway.usuarios-url", () -> url(usuarios));

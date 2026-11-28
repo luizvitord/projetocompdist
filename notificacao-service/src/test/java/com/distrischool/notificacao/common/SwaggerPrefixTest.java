@@ -1,7 +1,10 @@
 package com.distrischool.notificacao.common;
 
+import com.distrischool.notificacao.seguranca.TestTokens;
 import com.distrischool.notificacao.seguranca.SecurityConfig;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springdoc.core.configuration.SpringDocConfiguration;
 import org.springdoc.core.properties.SpringDocConfigProperties;
 import org.springdoc.core.properties.SwaggerUiConfigProperties;
@@ -37,6 +40,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         SwaggerUiOAuthProperties.class
 })
 class SwaggerPrefixTest {
+
+    @DynamicPropertySource
+    static void segredoDoTeste(DynamicPropertyRegistry registry) {
+        registry.add("JWT_SECRET", () -> TestTokens.SEGREDO);
+    }
 
     @Autowired
     private MockMvc mockMvc;

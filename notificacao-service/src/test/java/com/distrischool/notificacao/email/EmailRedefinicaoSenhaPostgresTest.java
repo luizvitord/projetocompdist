@@ -1,11 +1,14 @@
 package com.distrischool.notificacao.email;
 
+import com.distrischool.notificacao.seguranca.TestTokens;
 import com.distrischool.notificacao.evento.KafkaTopics;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -53,6 +56,11 @@ import static org.mockito.Mockito.when;
 @Import(TestChannelBinderConfiguration.class)
 @Testcontainers(disabledWithoutDocker = true)
 class EmailRedefinicaoSenhaPostgresTest {
+
+    @DynamicPropertySource
+    static void segredoDoTeste(DynamicPropertyRegistry registry) {
+        registry.add("JWT_SECRET", () -> TestTokens.SEGREDO);
+    }
 
     @Container
     @ServiceConnection

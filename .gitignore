@@ -39,3 +39,13 @@ load-tests/resultados/
 
 ### Relatorio JUnit do e2e (scripts/e2e.ps1) ###
 scripts/e2e-resultado.xml
+
+### Credenciais e arquivos privados de implantacao ###
+.env
+.env.*
+!.env.example
+.secrets/
+.aws-state/
+*.kubeconfig
+kubeconfig.yaml
+__pycache__/
