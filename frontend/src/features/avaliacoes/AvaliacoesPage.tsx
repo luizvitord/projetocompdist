@@ -12,11 +12,10 @@ import { SearchInput } from '../../components/ui/SearchInput';
 import { SemResultados } from '../../components/ui/SemResultados';
 import { useBuscaNaUrl } from '../../components/ui/useBuscaNaUrl';
 import { api, isApiProblem } from '../../services/http';
-import { buscarTodasAsPaginas } from '../../services/paginas';
 import { toPage, type Page, type SpringPagedModel } from '../../services/pagination';
-import type { Aluno } from '../../types/aluno';
 import type { Avaliacao } from '../../types/escolar';
 import type { Turma } from '../../types/turma';
+import { LancamentoNotas } from './LancamentoNotas';
 
 type AvaliacaoDraft = Omit<Avaliacao, 'id' | 'createdAt' | 'updatedAt'>;
 
@@ -64,14 +63,11 @@ export function AvaliacoesPage() {
   const [versaoFiltros, setVersaoFiltros] = useState(0);
   // Avaliação recém-salva: fica visível no topo da página 1 mesmo se a ordem ou os filtros a deixarem de fora
   const [destaque, setDestaque] = useState<Avaliacao | null>(null);
-  const [alunos, setAlunos] = useState<Aluno[]>([]);
   const [avaliacaoAberta, setAvaliacaoAberta] = useState<Avaliacao | null>(null);
-  const [notas, setNotas] = useState<Record<string, string>>({});
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<Avaliacao | null>(null);
   const [reload, setReload] = useState(0);
   const [listError, setListError] = useState('');
-  const [savingGrades, setSavingGrades] = useState(false);
   const { showError, showSuccess } = useFeedback();
   const refresh = () => setReload((value) => value + 1);
   const turmaFiltro = filtros.turma?.id;
@@ -107,22 +103,6 @@ export function AvaliacoesPage() {
     try { await api.delete(`/avaliacoes/${item.id}`); showSuccess('Avaliação excluída com sucesso.'); if (destaque?.id === item.id) setDestaque(null); refresh(); }
     catch (error) { showError(isApiProblem(error) ? error.detail : 'Não foi possível excluir a avaliação.'); }
   }
-  async function abrirLancamento(avaliacao: Avaliacao) {
-    setAvaliacaoAberta(avaliacao); setAlunos([]); setNotas({});
-    // Todos os alunos da turma (todas as páginas): a capacidade da turma não tem limite máximo na API
-    try { setAlunos(await buscarTodasAsPaginas<Aluno>('/alunos', { turmaId: avaliacao.turmaId, sort: ['nome,asc', 'id,asc'] })); }
-    catch { showError('Não foi possível carregar os alunos matriculados nesta turma.'); }
-  }
-  async function grades(event: FormEvent<HTMLFormElement>, avaliacao: Avaliacao) {
-    event.preventDefault();
-    if (savingGrades) return;
-    const payload = alunos.filter((aluno) => notas[aluno.matricula] !== undefined && notas[aluno.matricula] !== '').map((aluno) => ({ matriculaAluno: aluno.matricula, valor: Number(notas[aluno.matricula]) }));
-    if (!payload.length) { showError('Informe ao menos uma nota antes de salvar.'); return; }
-    setSavingGrades(true);
-    try { await api.post(`/avaliacoes/${avaliacao.id}/notas`, payload); setAvaliacaoAberta(null); showSuccess('Notas lançadas com sucesso.'); }
-    catch (error) { showError(isApiProblem(error) ? error.detail : 'Não foi possível lançar as notas.'); } finally { setSavingGrades(false); }
-  }
-
   const disciplinasDoFiltro = filtros.turma?.disciplinas ?? [];
   const temFiltro = Boolean(filtros.turma || filtros.disciplinaId || filtros.bimestre);
   const filtrosUi = <div className="grid gap-3 rounded-lg bg-white p-4 shadow-sm lg:grid-cols-[2fr_1fr_1fr_auto] lg:items-end">
@@ -132,7 +112,7 @@ export function AvaliacoesPage() {
     <Button type="button" variant="secondary" disabled={!temFiltro} onClick={limparFiltros}>Limpar filtros</Button>
   </div>;
 
-  const tabela = page ? itens.length ? <><DataTable items={itens} keyFor={(item) => item.id} columns={[{ header: 'Descrição', render: (item) => <>{item.descricao}{item.id === destaque?.id ? <span className="ml-2 rounded bg-teal-100 px-2 py-0.5 text-xs font-semibold text-teal-800">salva agora</span> : null}</> }, { header: 'Data', render: (item) => item.data ? new Date(`${item.data}T00:00:00`).toLocaleDateString('pt-BR') : '' }, { header: 'Turma', render: (item) => rotuloTurma(turmas, item.turmaId) }, { header: 'Disciplina', render: (item) => disciplinaLabel(item.turmaId, item.disciplinaId) }, { header: 'Bimestre', render: (item) => item.bimestre }, { header: 'Ações', render: (item) => <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setEditing(item)}>Editar</Button><ConfirmDialog title="Excluir avaliação" description="A avaliação e suas notas serão removidas quando o backend permitir esta operação." confirmLabel="Excluir" trigger={<Button variant="secondary">Excluir</Button>} onConfirm={() => remove(item)} /><Dialog title="Lançar notas" open={avaliacaoAberta?.id === item.id} onOpenChange={(open) => { if (!open) setAvaliacaoAberta(null); }} trigger={<Button onClick={() => void abrirLancamento(item)}>Lançar notas</Button>}><form className="grid gap-3" onSubmit={(event) => void grades(event, item)}>{alunos.length ? alunos.map((aluno) => <label key={aluno.matricula}>{aluno.nome} — {aluno.matricula}<input aria-label={`Nota de ${aluno.nome}`} type="number" min="0" step="0.01" value={notas[aluno.matricula] ?? ''} onChange={(event) => setNotas((atual) => ({ ...atual, [aluno.matricula]: event.target.value }))} className="mt-1 w-full rounded border p-2" disabled={savingGrades} /></label>) : <p className="text-sm text-slate-600">Carregando alunos matriculados...</p>}<Button disabled={!alunos.length || avaliacaoAberta?.id !== item.id || savingGrades} type="submit">{savingGrades ? 'Salvando...' : 'Salvar notas'}</Button></form></Dialog></div> }]} /><Pagination page={page.number} totalPages={page.totalPages} totalElements={page.totalElements} onPageChange={mudarPagina} /></>
+  const tabela = page ? itens.length ? <><DataTable items={itens} keyFor={(item) => item.id} columns={[{ header: 'Descrição', render: (item) => <>{item.descricao}{item.id === destaque?.id ? <span className="ml-2 rounded bg-teal-100 px-2 py-0.5 text-xs font-semibold text-teal-800">salva agora</span> : null}</> }, { header: 'Data', render: (item) => item.data ? new Date(`${item.data}T00:00:00`).toLocaleDateString('pt-BR') : '' }, { header: 'Turma', render: (item) => rotuloTurma(turmas, item.turmaId) }, { header: 'Disciplina', render: (item) => disciplinaLabel(item.turmaId, item.disciplinaId) }, { header: 'Bimestre', render: (item) => item.bimestre }, { header: 'Ações', render: (item) => <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setEditing(item)}>Editar</Button><ConfirmDialog title="Excluir avaliação" description="A avaliação e suas notas serão removidas quando o backend permitir esta operação." confirmLabel="Excluir" trigger={<Button variant="secondary">Excluir</Button>} onConfirm={() => remove(item)} /><Dialog title="Lançar notas" open={avaliacaoAberta?.id === item.id} onOpenChange={(open) => { if (!open) setAvaliacaoAberta(null); }} trigger={<Button onClick={() => setAvaliacaoAberta(item)}>Lançar notas</Button>}>{avaliacaoAberta?.id === item.id ? <LancamentoNotas avaliacao={item} onConcluido={() => setAvaliacaoAberta(null)} /> : null}</Dialog></div> }]} /><Pagination page={page.number} totalPages={page.totalPages} totalElements={page.totalElements} onPageChange={mudarPagina} /></>
     : busca ? <SemResultados busca={busca} onLimpar={() => mudarBusca('')} />
     : temFiltro ? <EmptyState title="Nenhuma avaliação com esses filtros" description="Mude ou limpe os filtros para ver outras avaliações." actionLabel="Limpar filtros" onAction={limparFiltros} />
       : <EmptyState title="Nenhuma avaliação cadastrada" description="Crie a primeira avaliação para lançar notas." />
