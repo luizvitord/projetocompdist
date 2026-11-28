@@ -3,10 +3,18 @@
 set -eu
 : "${PUBLIC_URL:?PUBLIC_URL obrigatoria}"
 : "${RELEASE_TAG:?RELEASE_TAG obrigatoria}"
+cluster_ready=false
 for attempt in $(seq 1 120); do
-  if /usr/local/bin/kubectl get nodes --no-headers 2>/dev/null | awk '$2 == "Ready" {n++} END {exit n < 2}'; then break; fi
+  if /usr/local/bin/kubectl get nodes --no-headers 2>/dev/null | awk '$2 == "Ready" {n++} END {exit n < 2}'; then
+    cluster_ready=true
+    break
+  fi
   sleep 5
 done
+if [ "$cluster_ready" != true ]; then
+  printf 'Os dois nos K3s nao ficaram Ready dentro do prazo; bootstrap interrompido.\n' >&2
+  exit 1
+fi
 /usr/local/bin/kubectl wait --for=condition=Ready nodes --all --timeout=300s
 id distrischool >/dev/null 2>&1 || useradd --system --home-dir /var/lib/distrischool --shell /sbin/nologin distrischool
 install -d -m 750 -o root -g distrischool /etc/distrischool
