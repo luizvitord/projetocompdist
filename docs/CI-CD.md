@@ -1,0 +1,73 @@
+# CI/CD com GitHub Actions
+
+O workflow [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) valida o monorepo e publica os artefatos que o reconciliador da AWS instala. Não há credenciais AWS no GitHub: o servidor consulta releases públicas. A instalação do cluster e o primeiro deploy são descritos em [AWS](AWS.md) e [Deploy da aplicação](DEPLOY-APP.md).
+
+## Quando executa
+
+| Evento | Testes | Imagens e release | Atualiza automaticamente a AWS |
+|---|---|---|---|
+| Pull request para `master` | Sim | Não | Não |
+| Push em `feat/aws-cicd` | Sim | Prévia (`prerelease`) | Não; implantação explícita para validar |
+| Push/merge em `master` | Sim | Release marcada `latest` | Sim, na próxima consulta do reconciliador |
+| Execução manual no Actions | Sim | Não | Não |
+
+A `master` continua recebendo código por merge. Uma falha de teste impede a publicação das imagens; uma falha de imagem impede a release. O manifesto final é liberado somente após todas as seis imagens estarem prontas e acessíveis sem autenticação. Enquanto isso, o cluster mantém a versão anterior.
+
+## Validações
+
+- Cinco jobs Maven com Java 21, Docker disponível e relatórios Surefire. O script `scripts/ci/verify_surefire.py` rejeita testes ignorados, relatórios ausentes e suítes Testcontainers que não executaram, inclusive as que herdam a configuração de PostgreSQL de uma classe base.
+- Frontend com Node 22: `npm ci`, Vitest, ESLint e build TypeScript/Vite.
+- Testes Python de configuração/implantação, validação de Docker Compose e renderização Kustomize dos overlays Minikube e AWS.
+- E2E completo no Docker Compose do runner, incluindo Kafka, notificações, WebSocket, recuperação de senha, monitoramento e seções que desligam/religam serviços. Cada execução usa um projeto Compose próprio e credenciais efêmeras. O `finally` do workflow remove os containers e volumes desse ambiente.
+
+Os relatórios Java, frontend e E2E ficam nos **Artifacts** da execução por sete dias, inclusive em caso de falha. Os manifests renderizados e o `.env` não são artefatos, porque contêm valores privados. Os logs do E2E pertencem exclusivamente aos dados sintéticos desse ambiente descartável.
+
+O runner é `ubuntu-24.04`. Docker, Compose, PowerShell e kubectl devem estar disponíveis; a execução falha se uma ferramenta faltar. A versão de PowerShell pré-instalada pode mudar com a imagem do GitHub. As ações usadas estão fixadas por SHA, verificado nos repositórios oficiais em 28/11/2026.
+
+## Artefatos de entrega
+
+Cada imagem recebe a tag do SHA completo do commit, por exemplo:
+
+```text
+ghcr.io/luizvitord/projetocompdist/frontend:<commit>
+```
+
+O deploy usa `@sha256:...`, não a tag. As seis imagens são: `api-gateway`, `usuarios-service`, `gestao-administrativa-service`, `gestao-escolar-service`, `notificacao-service` e `frontend`.
+
+A release `deploy-<commit>` contém:
+
+- `deploy.tar.gz`: arquivos YAML/JSON rastreados de `k8s/base` e `k8s/overlays/aws`, sem Secrets gerados, `.env`, kubeconfig ou estado local.
+- `release.json`: versão do contrato (`schemaVersion: 1`), repositório, commit, seis referências imutáveis e URL/checksum SHA-256 do bundle.
+
+O gerador recusa conjuntos incompletos de imagens, referências de outro repositório, tags mutáveis, duplicações e arquivos privados no bundle. Uma release interrompida permanece como rascunho, sem ser consumida pelo reconciliador; um rerun pode completá-la. Releases já publicadas têm seus assets preservados. Se o mesmo commit da prévia chegar à `master`, a prévia pode ser promovida sem substituir o bundle.
+
+## Primeiro uso do GHCR
+
+O `GITHUB_TOKEN` recebe `packages: write` apenas nos jobs de imagem e `contents: write` apenas na publicação da release. A publicação não exige PAT nem segredo AWS. As imagens incluem o rótulo `org.opencontainers.image.source`, que associa o pacote a este repositório.
+
+**Pacotes novos no GHCR começam privados.** O proprietário deve abrir cada pacote em **Packages → Package settings → Change visibility → Public** e assegurar que este repositório possui acesso de escrita pelo Actions. O workflow verifica acesso anônimo antes de publicar a release; no primeiro uso, essa etapa falha até as seis visibilidades estarem corretas. Depois, use **Re-run failed jobs**. Não inserir credenciais de registro no cluster para contornar essa etapa: a arquitetura usa imagens públicas.
+
+O repositório já é público. A visibilidade dos pacotes é uma configuração separada. Se permissões da organização/conta impedirem a mudança, o administrador precisa ajustá-las.
+
+## Diagnóstico e operação
+
+1. Abra **Actions → CI e entrega AWS → execução** e identifique o primeiro job com falha.
+2. Baixe seu artefato de teste. Em falhas E2E, `containers.txt` e `compose.log` mostram o estado do ambiente isolado.
+3. Corrija na branch; publique outro commit e aguarde todos os checks.
+4. Verifique se a release contém os dois assets e se as seis imagens possuem digest.
+5. Na AWS, confira o SHA aplicado e o resultado de rollout/smoke pelo procedimento de [deploy](DEPLOY-APP.md).
+
+Não execute `scripts/e2e.ps1` contra a AWS: o teste cria dados e interrompe serviços deliberadamente. O pós-deploy usa somente o smoke do reconciliador. Rollback da aplicação é explícito e depende da compatibilidade das migrations; não desfazemos banco automaticamente.
+
+Para reproduzir os testes dos helpers sem Docker:
+
+```powershell
+python -m unittest discover -s scripts/tests -p test_release.py -v
+```
+
+## Referências
+
+- [Inventário oficial do runner Ubuntu 24.04](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md)
+- [Permissões dos pacotes e acesso anônimo ao GHCR](https://docs.github.com/en/packages/learn-github-packages/about-permissions-for-github-packages)
+- [Publicação de imagens no Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)
+- [Segurança no uso de ações e fixação por commit](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions)
