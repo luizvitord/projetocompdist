@@ -97,7 +97,7 @@ class AcessoDoAlunoTest {
                 "/api/turmas", "/api/turmas/3", "/api/turmas/3/alunos",
                 "/api/professores", "/api/professores/1", "/api/tecnicos", "/api/tecnicos/1",
                 "/api/disciplinas", "/api/disciplinas/1",
-                "/api/avaliacoes", "/api/avaliacoes/5", "/api/avaliacoes/5/notas", "/api/notas/9/historico",
+                "/api/avaliacoes", "/api/avaliacoes/5", "/api/avaliacoes/5/notas", "/api/avaliacoes/5/notas/relatorio", "/api/notas/9/historico",
                 "/api/frequencias/chamadas", "/api/frequencias/chamadas/4", "/api/frequencias/relatorio?turmaId=3",
                 "/api/matriculas", "/api/matriculas?size=5", "/api/matriculas?turmaId=3", "/api/matriculas/4",
                 "/api/usuarios", "/api/usuarios/1"};

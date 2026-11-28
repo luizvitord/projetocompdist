@@ -8,3 +8,7 @@ export type NotaHistorico = { id: number; notaId: number; valorAnterior: number;
 export type StatusPresenca = 'PRESENTE' | 'FALTA' | 'ATRASO' | 'JUSTIFICADA' | string;
 export type RegistroChamada = { matriculaId: number; status: StatusPresenca; observacao?: string | null };
 export type Chamada = { id: number; turmaId: number; disciplinaId: number; data: IsoDate; professorId?: number | null; registros: RegistroChamada[]; createdAt?: IsoInstant; updatedAt?: IsoInstant };
+export type SituacaoNota = 'LANCADA' | 'PENDENTE';
+export type AlunoNota = { matriculaId: number; alunoId: number; matriculaAluno: string; alunoNome: string; statusMatricula: MatriculaStatus; notaId: number | null; nota: number | null; situacao: SituacaoNota };
+/** GET /avaliacoes/{id}/notas/relatorio: média, maior e menor nula enquanto nenhuma nota foi lançada. */
+export type NotasAvaliacao = { avaliacaoId: number; descricao: string; tipo: string; data: IsoDate; bimestre: number; peso: number; notaMaxima: number; turmaId: number; turmaCodigo: string; turmaNome: string; disciplinaId: number; disciplinaCodigo: string | null; disciplinaNome: string | null; totalAlunos: number; lancadas: number; pendentes: number; media: number | null; maiorNota: number | null; menorNota: number | null; alunos: AlunoNota[] };

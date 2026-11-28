@@ -16,6 +16,7 @@ import { toPage, type Page, type SpringPagedModel } from '../../services/paginat
 import type { Avaliacao } from '../../types/escolar';
 import type { Turma } from '../../types/turma';
 import { LancamentoNotas } from './LancamentoNotas';
+import { VerNotas } from './VerNotas';
 
 type AvaliacaoDraft = Omit<Avaliacao, 'id' | 'createdAt' | 'updatedAt'>;
 
@@ -64,6 +65,8 @@ export function AvaliacoesPage() {
   // Avaliação recém-salva: fica visível no topo da página 1 mesmo se a ordem ou os filtros a deixarem de fora
   const [destaque, setDestaque] = useState<Avaliacao | null>(null);
   const [avaliacaoAberta, setAvaliacaoAberta] = useState<Avaliacao | null>(null);
+  // Notas da avaliação, só leitura
+  const [notasAbertas, setNotasAbertas] = useState<Avaliacao | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<Avaliacao | null>(null);
   const [reload, setReload] = useState(0);
@@ -112,7 +115,7 @@ export function AvaliacoesPage() {
     <Button type="button" variant="secondary" disabled={!temFiltro} onClick={limparFiltros}>Limpar filtros</Button>
   </div>;
 
-  const tabela = page ? itens.length ? <><DataTable items={itens} keyFor={(item) => item.id} columns={[{ header: 'Descrição', render: (item) => <>{item.descricao}{item.id === destaque?.id ? <span className="ml-2 rounded bg-teal-100 px-2 py-0.5 text-xs font-semibold text-teal-800">salva agora</span> : null}</> }, { header: 'Data', render: (item) => item.data ? new Date(`${item.data}T00:00:00`).toLocaleDateString('pt-BR') : '' }, { header: 'Turma', render: (item) => rotuloTurma(turmas, item.turmaId) }, { header: 'Disciplina', render: (item) => disciplinaLabel(item.turmaId, item.disciplinaId) }, { header: 'Bimestre', render: (item) => item.bimestre }, { header: 'Ações', render: (item) => <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setEditing(item)}>Editar</Button><ConfirmDialog title="Excluir avaliação" description="A avaliação e suas notas serão removidas quando o backend permitir esta operação." confirmLabel="Excluir" trigger={<Button variant="secondary">Excluir</Button>} onConfirm={() => remove(item)} /><Dialog title="Lançar notas" open={avaliacaoAberta?.id === item.id} onOpenChange={(open) => { if (!open) setAvaliacaoAberta(null); }} trigger={<Button onClick={() => setAvaliacaoAberta(item)}>Lançar notas</Button>}>{avaliacaoAberta?.id === item.id ? <LancamentoNotas avaliacao={item} onConcluido={() => setAvaliacaoAberta(null)} /> : null}</Dialog></div> }]} /><Pagination page={page.number} totalPages={page.totalPages} totalElements={page.totalElements} onPageChange={mudarPagina} /></>
+  const tabela = page ? itens.length ? <><DataTable items={itens} keyFor={(item) => item.id} columns={[{ header: 'Descrição', render: (item) => <>{item.descricao}{item.id === destaque?.id ? <span className="ml-2 rounded bg-teal-100 px-2 py-0.5 text-xs font-semibold text-teal-800">salva agora</span> : null}</> }, { header: 'Data', render: (item) => item.data ? new Date(`${item.data}T00:00:00`).toLocaleDateString('pt-BR') : '' }, { header: 'Turma', render: (item) => rotuloTurma(turmas, item.turmaId) }, { header: 'Disciplina', render: (item) => disciplinaLabel(item.turmaId, item.disciplinaId) }, { header: 'Bimestre', render: (item) => item.bimestre }, { header: 'Ações', render: (item) => <div className="flex flex-wrap gap-2"><Button variant="secondary" onClick={() => setEditing(item)}>Editar</Button><ConfirmDialog title="Excluir avaliação" description="A avaliação e suas notas serão removidas quando o backend permitir esta operação." confirmLabel="Excluir" trigger={<Button variant="secondary">Excluir</Button>} onConfirm={() => remove(item)} /><Dialog title="Lançar notas" open={avaliacaoAberta?.id === item.id} onOpenChange={(open) => { if (!open) setAvaliacaoAberta(null); }} trigger={<Button onClick={() => setAvaliacaoAberta(item)}>Lançar notas</Button>}>{avaliacaoAberta?.id === item.id ? <LancamentoNotas avaliacao={item} onConcluido={() => setAvaliacaoAberta(null)} /> : null}</Dialog><Dialog title="Notas da avaliação" open={notasAbertas?.id === item.id} onOpenChange={(open) => { if (!open) setNotasAbertas(null); }} trigger={<Button variant="secondary" onClick={() => setNotasAbertas(item)}>Ver notas</Button>}>{notasAbertas?.id === item.id ? <VerNotas avaliacao={item} /> : null}</Dialog></div> }]} /><Pagination page={page.number} totalPages={page.totalPages} totalElements={page.totalElements} onPageChange={mudarPagina} /></>
     : busca ? <SemResultados busca={busca} onLimpar={() => mudarBusca('')} />
     : temFiltro ? <EmptyState title="Nenhuma avaliação com esses filtros" description="Mude ou limpe os filtros para ver outras avaliações." actionLabel="Limpar filtros" onAction={limparFiltros} />
       : <EmptyState title="Nenhuma avaliação cadastrada" description="Crie a primeira avaliação para lançar notas." />

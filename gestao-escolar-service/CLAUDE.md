@@ -355,6 +355,15 @@ Todos aceitam `formato=json|csv|pdf` (padrão `json`); CSV e PDF saem como anexo
   (`registro_frequencia (chamada_id, matricula_id)`, `nota (avaliacao_id, matricula_id)`) e os índices
   de `matricula (turma_id, status)` e `turma_replica (ano_letivo)`.
 
+### Notas de uma avaliação
+
+`GET /api/avaliacoes/{id}/notas/relatorio?formato=json|csv|pdf` (tela "Ver notas", só leitura; ADMIN e
+PROFESSOR pela regra geral das consultas no gateway): cada matrícula ATIVA da turma e as encerradas que já
+têm nota, com o número de matrícula, o nome, `notaId`, a nota (ou nula) e a situação `LANCADA`/`PENDENTE`,
+mais a nota máxima, a média, a maior e a menor das notas lançadas. A consulta é uma junção em SQL
+(`NotasAvaliacaoRepository`, ordem pelo nome sem acentos). O arquivo (`notas-avaliacao-<id>-AAAAMMDD`)
+traz só aluno, matrícula, nota, nota máxima e situação.
+
 `GET /api/avaliacoes` também aceita `dataInicio` e `dataFim` (AAAA-MM-DD, inclusive), usados pelo
 calendário escolar do portal para trazer as avaliações de um mês.
 
