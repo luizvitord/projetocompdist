@@ -2,7 +2,6 @@ package com.distrischool.gestao_escolar.avaliacao;
 
 import com.distrischool.gestao_escolar.avaliacao.NotasAvaliacaoRepository.LinhaNota;
 import com.distrischool.gestao_escolar.avaliacao.NotasAvaliacaoService.NotasAvaliacaoResponse;
-import com.distrischool.gestao_escolar.avaliacao.NotasAvaliacaoService.SituacaoNota;
 import com.distrischool.gestao_escolar.matricula.StatusMatricula;
 import com.distrischool.gestao_escolar.turma.TurmaDisciplinaReplica;
 import com.distrischool.gestao_escolar.turma.TurmaReplica;

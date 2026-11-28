@@ -2,7 +2,6 @@ package com.distrischool.gestao_escolar.avaliacao;
 
 import com.distrischool.gestao_escolar.avaliacao.NotasAvaliacaoService.AlunoNota;
 import com.distrischool.gestao_escolar.avaliacao.NotasAvaliacaoService.NotasAvaliacaoResponse;
-import com.distrischool.gestao_escolar.avaliacao.NotasAvaliacaoService.SituacaoNota;
 import com.distrischool.gestao_escolar.relatorio.Exportador;
 import com.distrischool.gestao_escolar.relatorio.FormatoRelatorio;
 import lombok.RequiredArgsConstructor;

@@ -2,7 +2,6 @@ package com.distrischool.gestao_escolar.avaliacao;
 
 import com.distrischool.gestao_escolar.avaliacao.NotasAvaliacaoService.AlunoNota;
 import com.distrischool.gestao_escolar.avaliacao.NotasAvaliacaoService.NotasAvaliacaoResponse;
-import com.distrischool.gestao_escolar.avaliacao.NotasAvaliacaoService.SituacaoNota;
 import com.distrischool.gestao_escolar.common.RecursoNaoEncontradoException;
 import com.distrischool.gestao_escolar.common.RelogioConfig;
 import com.distrischool.gestao_escolar.matricula.StatusMatricula;

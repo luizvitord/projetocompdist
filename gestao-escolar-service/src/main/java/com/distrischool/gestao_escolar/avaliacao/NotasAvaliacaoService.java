@@ -28,8 +28,6 @@ public class NotasAvaliacaoService {
     private final TurmaReplicaService turmaReplicaService;
     private final NotasAvaliacaoRepository repository;
 
-    public enum SituacaoNota { LANCADA, PENDENTE }
-
     public record AlunoNota(Long matriculaId, Long alunoId, String matriculaAluno, String alunoNome,
                             StatusMatricula statusMatricula, Long notaId, BigDecimal nota, SituacaoNota situacao) {
     }

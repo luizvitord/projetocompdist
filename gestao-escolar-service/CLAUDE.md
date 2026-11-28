@@ -364,6 +364,17 @@ mais a nota máxima, a média, a maior e a menor das notas lançadas. A consulta
 (`NotasAvaliacaoRepository`, ordem pelo nome sem acentos). O arquivo (`notas-avaliacao-<id>-AAAAMMDD`)
 traz só aluno, matrícula, nota, nota máxima e situação.
 
+### Boletim detalhado
+
+`GET /api/alunos/{alunoId}/notas?anoLetivo=` (obrigatório): por disciplina e bimestre, as avaliações do
+aluno (turma, descrição, tipo, data, peso, nota máxima) com `notaId`, a nota (ou nula) e a situação
+`LANCADA`/`PENDENTE`, mais o total de avaliações, as lançadas e as pendentes do bimestre. Mesma regra do
+boletim para escolher as avaliações (nota do aluno ou data no período de uma matrícula dele na turma;
+com duas matrículas na mesma turma, vale a nota da mais recente) e 404 para um ano sem matrícula. Uma
+única consulta em `BoletimDetalhadoRepository` (CTE das matrículas do ano, `DISTINCT ON` para a nota e
+`count(...) OVER (PARTITION BY disciplina, bimestre)` para as contagens). As médias ficam no boletim,
+cujo contrato não mudou: o frontend junta as duas respostas.
+
 `GET /api/avaliacoes` também aceita `dataInicio` e `dataFim` (AAAA-MM-DD, inclusive), usados pelo
 calendário escolar do portal para trazer as avaliações de um mês.
 
