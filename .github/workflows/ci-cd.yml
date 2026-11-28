@@ -140,7 +140,7 @@ jobs:
           mkdir -p reports
       - name: Construir e iniciar serviços
         run: |
-          docker compose build
+          bash scripts/ci/retry-wrapper-download.sh docker compose build
           docker compose up -d --wait --wait-timeout 300
       - name: Executar todas as seções, inclusive resiliência e WebSocket
         run: |
@@ -195,7 +195,7 @@ jobs:
           SERVICE: ${{ matrix.service }}
         run: |
           image="$IMAGE_PREFIX/$SERVICE:$GITHUB_SHA"
-          docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" "$SERVICE"
+          bash scripts/ci/retry-wrapper-download.sh docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" "$SERVICE"
           docker push "$image"
           export IMAGE_REF
           IMAGE_REF=$(docker image inspect "$image" --format '{{index .RepoDigests 0}}')

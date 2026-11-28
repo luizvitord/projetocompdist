@@ -176,5 +176,51 @@ if sys.argv[1:3] == ['release', 'view']:
         self.assertEqual([], calls)
 
 
+class WrapperDownloadRetryTest(unittest.TestCase):
+    def run_retry(self, mode, failures):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        command = root / 'build-command'
+        command.write_text(r"""#!/usr/bin/env python3
+import os, pathlib, sys
+counter = pathlib.Path(os.environ['ATTEMPT_FILE'])
+count = int(counter.read_text()) + 1 if counter.exists() else 1
+counter.write_text(str(count))
+if count <= int(os.environ['FAILURES']):
+    if os.environ['MODE'] == 'download':
+        print('wget: Failed to fetch https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz')
+    else:
+        print('[ERROR] Compilation failure: incompatible types')
+    sys.exit(42)
+print('build concluido')
+""")
+        command.chmod(0o700)
+        pause = root / 'sleep'
+        pause.write_text('#!/bin/sh\nexit 0\n')
+        pause.chmod(0o700)
+        counter = root / 'count'
+        env = dict(os.environ, MODE=mode, FAILURES=str(failures), ATTEMPT_FILE=str(counter),
+                   PATH=str(root) + os.pathsep + os.environ['PATH'])
+        result = subprocess.run(['bash', str(CI / 'retry-wrapper-download.sh'), str(command)],
+                                env=env, capture_output=True, text=True)
+        return result, int(counter.read_text()) if counter.exists() else 0
+
+    def test_transient_wrapper_download_retries_and_then_succeeds(self):
+        result, attempts = self.run_retry('download', 2)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(3, attempts)
+
+    def test_permanent_download_failure_stops_after_three_attempts(self):
+        result, attempts = self.run_retry('download', 5)
+        self.assertEqual(42, result.returncode, result.stderr)
+        self.assertEqual(3, attempts)
+
+    def test_compilation_failure_is_never_retried(self):
+        result, attempts = self.run_retry('compile', 2)
+        self.assertEqual(42, result.returncode, result.stderr)
+        self.assertEqual(1, attempts)
+
+
 if __name__ == '__main__':
     unittest.main()

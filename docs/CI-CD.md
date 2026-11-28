@@ -20,6 +20,8 @@ A `master` continua recebendo código por merge. Uma falha de teste impede a pub
 - Testes Python de configuração/implantação, validação de Docker Compose e renderização Kustomize dos overlays Minikube e AWS.
 - E2E completo no Docker Compose do runner, incluindo Kafka, notificações, WebSocket, recuperação de senha, monitoramento e seções que desligam/religam serviços. Cada execução usa um projeto Compose próprio e credenciais efêmeras. O `finally` do workflow remove os containers e volumes desse ambiente.
 
+O bootstrap do Maven tenta baixar a distribuição até três vezes. Nos builds Docker, `scripts/ci/retry-wrapper-download.sh` permite até três tentativas somente para a falha conhecida desse download. Erros de compilação e suítes de testes não são repetidos automaticamente.
+
 Os relatórios Java, frontend e E2E ficam nos **Artifacts** da execução por sete dias, inclusive em caso de falha. Os manifests renderizados e o `.env` não são artefatos, porque contêm valores privados. Os logs do E2E pertencem exclusivamente aos dados sintéticos desse ambiente descartável.
 
 O runner é `ubuntu-24.04`. Docker, Compose, PowerShell e kubectl devem estar disponíveis; a execução falha se uma ferramenta faltar. A versão de PowerShell pré-instalada pode mudar com a imagem do GitHub. As ações usadas estão fixadas por SHA, verificado nos repositórios oficiais em 28/11/2026.
@@ -45,7 +47,7 @@ O gerador recusa conjuntos incompletos de imagens, referências de outro reposit
 
 O `GITHUB_TOKEN` recebe `packages: write` apenas nos jobs de imagem e `contents: write` apenas na publicação da release. A publicação não exige PAT nem segredo AWS. As imagens incluem o rótulo `org.opencontainers.image.source`, que associa o pacote a este repositório.
 
-**Pacotes novos no GHCR começam privados.** O proprietário deve abrir cada pacote em **Packages → Package settings → Change visibility → Public** e assegurar que este repositório possui acesso de escrita pelo Actions. O workflow verifica acesso anônimo antes de publicar a release; no primeiro uso, essa etapa falha até as seis visibilidades estarem corretas. Depois, use **Re-run failed jobs**. Não inserir credenciais de registro no cluster para contornar essa etapa: a arquitetura usa imagens públicas.
+**As seis imagens precisam permitir acesso anônimo.** O workflow verifica isso antes de publicar a release. Se a verificação falhar por visibilidade privada, o proprietário deve abrir o pacote em **Packages → Package settings → Change visibility → Public** e assegurar que este repositório possui acesso de escrita pelo Actions. Depois de corrigir a configuração, use **Re-run failed jobs**. Se os pacotes já estiverem públicos, nenhuma alteração é necessária. Não inserir credenciais de registro no cluster para contornar essa etapa: a arquitetura usa imagens públicas.
 
 O repositório já é público. A visibilidade dos pacotes é uma configuração separada. Se permissões da organização/conta impedirem a mudança, o administrador precisa ajustá-las.
 
