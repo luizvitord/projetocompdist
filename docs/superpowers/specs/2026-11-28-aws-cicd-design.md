@@ -1,5 +1,5 @@
 # DistriSchool — proposta de implantação temporária e CI/CD
-28/11/2026 • proposta para aprovação, ainda sem provisionamento
+28/11/2026 • implementação autorizada; escopo de segredos atualizado pelo usuário
 Branch de implementação: feat/aws-cicd; master preservada.
 
 ## Objetivo
@@ -12,7 +12,7 @@ A AWS CLI 2.42.5 foi instalada apenas na pasta de trabalho deste chat, com assin
 1. EKS gerenciado: preserva Kubernetes, porém acrescenta custo fixo e não se encaixa no foco de demonstração econômica.
 2. EC2 com K3s: recomendado. Mantém Kubernetes e permite executar toda a aplicação em recursos elegíveis, pagos com os créditos da conta.
 3. Computador local com túnel público: evita consumo de créditos, mas depende do computador ligado e não constitui execução na AWS.
-A conversa fixou AWS e ausência de cobrança. K3s, o tamanho do ambiente e a forma de entrega abaixo são propostas técnicas a aprovar, não decisões já expressas pelo usuário.
+A conversa fixou AWS e ausência de cobrança. A implementação seguirá o desenho abaixo, autorizado pelo usuário em 28/11/2026.
 
 ## Infraestrutura proposta
 Duas EC2 m7i-flex.large em us-east-2, totalizando 4 vCPUs e 16 GiB: um servidor K3s e um worker. Isto preserva as duas réplicas iniciais dos cinco serviços Java. Os requests atuais são aproximadamente 2,92 vCPU e 6,59 GiB, antes de SO, K3s, frontend e ingress. Uma única EC2 elegível de 8 GiB exigiria reduzir réplicas e headroom do HPA. Ajustar requests e limites apenas após medir; não prometer a capacidade de executar simultaneamente todos os HPAs no máximo.
@@ -27,7 +27,7 @@ Frontend, /api e /ws com a mesma origem HTTPS. Proposta: domínio padrão CloudF
 Nunca expor PostgreSQL, Kafka, API Kubernetes, Grafana, Prometheus ou Mailpit diretamente ao público. Administração por Systems Manager; nenhuma chave SSH permanente. Grafana e Mailpit ficam acessíveis por túnel para a demonstração. Email continua simulado no Mailpit, conforme o sistema atual; não incluir envio real sem nova necessidade.
 
 ## Configuração da aplicação
-Criar overlay AWS com frontend, ingress Traefik, origem pública nas configurações de CORS/reset e imagens imutáveis por digest. Manter minikube e Compose funcionais. Remover da tela de login a dica com as credenciais iniciais do administrador e usar um exemplo genérico no campo de e-mail. Por decisão do usuário, não alterar agora a senha inicial, os segredos locais nem os limites de autenticação, API ou WebSocket. Não editar migrations históricas. O processo de atualização preserva segredos e dados.
+Criar overlay AWS com frontend, ingress Traefik, origem pública nas configurações de CORS/reset e imagens imutáveis por digest. Manter minikube e Compose funcionais. Remover da tela de login a dica com as credenciais iniciais do administrador e usar um exemplo genérico no campo de e-mail. O usuário autorizou externalizar segredos para .env ignorado, remover defaults operacionais conhecidos e gerar valores próprios. Manter a senha inicial da aplicação e os limites existentes de autenticação, API e WebSocket. Não editar migrations históricas. O processo de atualização preserva segredos e dados.
 
 ## CI/CD ajustado ao Free plan
 A política gerenciada da nova conta nega iam:*Provider*, o que impede criar o provedor OIDC GitHub proposto anteriormente. Não migrar de plano para contornar isso.
@@ -39,11 +39,9 @@ Na EC2, um serviço/timer consulta o manifesto público aprovado a cada minuto e
 Manifesto de release e rotina de reconciliação devem fazer parte do código versionado. A rotina tem permissões Kubernetes limitadas ao namespace da aplicação. Não executar arbitrariamente scripts recém-baixados como root. Mudanças na infraestrutura e no próprio mecanismo de entrega passam pelo provisionamento via CLI. GITHUB_TOKEN publica os artefatos; configurar pacotes GHCR como públicos e testar pull anônimo antes de depender do deploy. A conta CLI tem push, mas uma alteração que exija admin do proprietário será entregue pronta para ele executar.
 
 ## Decisão do usuário sobre segurança — 28/11/2026
-O usuário recusou o pacote adicional de proteção contra abuso e consumo de créditos proposto anteriormente. A alteração autorizada nesta etapa é somente remover a divulgação das credenciais iniciais da tela de login, inclusive o exemplo do e-mail administrativo. A senha inicial da conta permanece igual; retirar a dica visual não troca a senha.
+O usuário autorizou remover a dica de credenciais do login (já concluído), externalizar segredos em .env ignorado, gerar valores próprios e implementar AWS/CI/CD. .env.example conterá somente nomes e orientações. Kubernetes receberá os valores por Secrets. Não alterar migrations nem a senha inicial do administrador.
 
-Não implementar nesta etapa novos limites gerais de API/WebSocket, lista de IPs, rotação de segredos, verificações adicionais de segredos, NetworkPolicy, bloqueios adicionais de metadados, mudanças de MFA ou monitoramento/parada automática com reserva de USD 50. Os controles existentes permanecem. Os segredos locais são valores de teste versionados (chave JWT e senhas de bancos/Grafana), explicados ao usuário, sem alteração autorizada.
-
-Permanece o objetivo original de usar a conta pessoal no Free plan, sem upgrade para Paid ou advanced features. A proposta de infraestrutura e CI/CD acima continua pendente de aprovação; a remoção da dica de login não representa aprovação de toda a implantação. Nenhum recurso AWS foi criado nesta etapa.
+Não implementar novos limites gerais de API/WebSocket, lista de IPs de apresentadores, WAF, NetworkPolicy, mudanças de MFA ou monitoramento/parada automática com reserva de USD 50. Os controles existentes permanecem. A conta pessoal deve continuar no Free plan; nenhum upgrade será executado.
 
 ## Custo e encerramento
 Somente as duas EC2 custam USD 0,19152 por hora, aproximadamente USD 4,60 por dia ligado. EBS, IPv4 público, CloudFront e tráfego são consumo adicional dos créditos e serão estimados antes da criação; isso não é um total fechado. O limite relevante é permanecer FREE e ACTIVE, com saldo; o script deve recusar criar recursos na conta errada ou no Paid plan. Um comando de parada desliga as EC2 quando não houver ensaio/apresentação. Parar EC2 não elimina custos de volumes/endereço; um comando separado remove todo o ambiente após a apresentação, com confirmação explícita por destruir dados. Não agendar desligamento em horário desconhecido da apresentação.
