@@ -1,7 +1,9 @@
 import { ApiProblem, toApiProblem } from './problemDetail';
 import { clearSession, getSession } from './session';
 
-type QueryValue = string | number | boolean | null | undefined;
+type QueryScalar = string | number | boolean | null | undefined;
+/** Um array repete o parâmetro na URL (ex.: sort=data,desc&sort=id,desc). */
+type QueryValue = QueryScalar | readonly QueryScalar[];
 type RequestOptions = {
   query?: Record<string, QueryValue>;
   signal?: AbortSignal;
@@ -26,16 +28,25 @@ export const NETWORK_MESSAGE = 'Não foi possível conectar ao servidor. Verifiq
 function pathWithQuery(path: string, query?: Record<string, QueryValue>) {
   const url = new URL(`${baseUrl}${path}`, window.location.origin);
   Object.entries(query ?? {}).forEach(([key, value]) => {
-    if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value));
+    const values: readonly QueryScalar[] = Array.isArray(value) ? value : [value as QueryScalar];
+    values.forEach((item) => {
+      if (item !== undefined && item !== null && item !== '') url.searchParams.append(key, String(item));
+    });
   });
   return `${url.pathname}${url.search}`;
 }
 
-function requestHeaders(body: unknown): Record<string, string> {
+/**
+ * Rotas públicas do usuarios-service (o gateway as libera sem token). Elas nunca levam o token: um
+ * token vencido guardado no navegador faria o gateway responder 401 antes de chegar ao serviço.
+ */
+const PUBLIC_PATHS = new Set(['/auth/login', '/auth/esqueci-senha', '/auth/redefinir-senha']);
+
+function requestHeaders(path: string, body: unknown): Record<string, string> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const token = getSession()?.token;
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (token && !PUBLIC_PATHS.has(path)) headers.Authorization = `Bearer ${token}`;
   return headers;
 }
 
@@ -94,14 +105,14 @@ const NETWORK_ERROR = Symbol('network-error');
  * propaga o erro original (AbortError), como antes; timeout vira ApiProblem e não é repetido (o
  * servidor pode estar processando a requisição).
  */
-async function attempt(method: string, url: string, body: unknown, options?: RequestOptions) {
+async function attempt(method: string, path: string, url: string, body: unknown, options?: RequestOptions) {
   const timeout = AbortSignal.timeout(options?.timeoutMs ?? REQUEST_TIMEOUT_MS);
   const signal = options?.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   try {
     return await fetch(url, {
       method,
       signal,
-      headers: requestHeaders(body),
+      headers: requestHeaders(path, body),
       body: body === undefined ? undefined : JSON.stringify(body)
     });
   } catch (error) {
@@ -113,14 +124,18 @@ async function attempt(method: string, url: string, body: unknown, options?: Req
   }
 }
 
-async function request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+/**
+ * Envia a requisição com as regras comuns (token, timeout, novas tentativas só para GET, 401 volta ao
+ * login) e devolve a resposta de sucesso; um erro HTTP vira ApiProblem.
+ */
+async function send(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<Response> {
   const url = pathWithQuery(path, options?.query);
   // POST, PUT, PATCH e DELETE nunca são reenviados: a primeira tentativa pode ter sido processada
   const retries = method === 'GET' ? MAX_RETRIES : 0;
 
   let response: Response;
   for (let tries = 0; ; tries += 1) {
-    const result = await attempt(method, url, body, options);
+    const result = await attempt(method, path, url, body, options);
     const canRetry = tries < retries;
     if (result === NETWORK_ERROR) {
       if (!canRetry) throw problemWithoutResponse(NETWORK_MESSAGE);
@@ -138,8 +153,8 @@ async function request<T>(method: string, path: string, body?: unknown, options?
   }
 
   // Token ausente, inválido ou expirado: o gateway responde 401 e é preciso entrar de novo.
-  // No próprio login, 401 significa só senha errada e a tela mostra o erro.
-  if (response.status === 401 && path !== '/auth/login') {
+  // Nas rotas públicas (login, recuperação de senha), 401 não é sessão vencida e a tela mostra o erro.
+  if (response.status === 401 && !PUBLIC_PATHS.has(path)) {
     clearSession();
     window.location.assign('/login');
   }
@@ -151,8 +166,35 @@ async function request<T>(method: string, path: string, body?: unknown, options?
     if (response.status === 429) payload = { ...payload, detail: tooManyRequestsMessage(retryAfterMs(response)) };
     throw toApiProblem(payload, response.status);
   }
+  return response;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  const response = await send(method, path, body, options);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
+}
+
+export type Arquivo = { blob: Blob; nomeArquivo: string };
+
+/**
+ * Nome do arquivo do Content-Disposition: o filename* (RFC 5987, UTF-8) tem preferência sobre o
+ * filename simples.
+ */
+export function nomeDoArquivo(contentDisposition: string | null, padrao = 'arquivo'): string {
+  if (!contentDisposition) return padrao;
+  const estendido = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(contentDisposition);
+  if (estendido) {
+    try { return decodeURIComponent(estendido[1].trim()); } catch { /* usa o filename simples */ }
+  }
+  const simples = /filename\s*=\s*"([^"]*)"/i.exec(contentDisposition) ?? /filename\s*=\s*([^;]+)/i.exec(contentDisposition);
+  return simples ? simples[1].trim() : padrao;
+}
+
+/** GET de um arquivo (CSV, PDF): o token vai no cabeçalho, então um link simples não serviria. */
+async function download(path: string, options?: RequestOptions): Promise<Arquivo> {
+  const response = await send('GET', path, undefined, options);
+  return { blob: await response.blob(), nomeArquivo: nomeDoArquivo(response.headers.get('Content-Disposition')) };
 }
 
 export const api = {
@@ -160,7 +202,8 @@ export const api = {
   post: <T>(path: string, body: unknown, options?: RequestOptions) => request<T>('POST', path, body, options),
   put: <T>(path: string, body: unknown, options?: RequestOptions) => request<T>('PUT', path, body, options),
   patch: <T>(path: string, body: unknown, options?: RequestOptions) => request<T>('PATCH', path, body, options),
-  delete: <T>(path: string, options?: RequestOptions) => request<T>('DELETE', path, undefined, options)
+  delete: <T>(path: string, options?: RequestOptions) => request<T>('DELETE', path, undefined, options),
+  download: (path: string, options?: Pick<RequestOptions, 'query' | 'signal'>) => download(path, options)
 };
 
 export function isApiProblem(error: unknown): error is ApiProblem {

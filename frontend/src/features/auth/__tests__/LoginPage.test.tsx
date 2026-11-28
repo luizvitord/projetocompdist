@@ -12,11 +12,13 @@ beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => { server.resetHandlers(); clearSession(); });
 afterAll(() => server.close());
 
-function renderLogin() {
+function renderLogin(state?: unknown) {
   const router = createMemoryRouter([
     { path: '/login', element: <LoginPage /> },
-    { path: '/dashboard', element: <h1>Painel da coordenação</h1> }
-  ], { initialEntries: ['/login'] });
+    { path: '/dashboard', element: <h1>Painel da coordenação</h1> },
+    { path: '/portal', element: <h1>Portal do aluno</h1> },
+    { path: '/esqueci-senha', element: <h1>Esqueci minha senha</h1> }
+  ], { initialEntries: [{ pathname: '/login', state }] });
   render(<RouterProvider router={router} />);
 }
 
@@ -27,6 +29,19 @@ function fillAndSubmit(email: string, password: string) {
 }
 
 describe('LoginPage', () => {
+  it.each(['ALUNO', 'RESPONSAVEL'])('sends %s to the student portal after login', async (perfil) => {
+    server.use(http.post('/api/auth/login', () => HttpResponse.json({
+      token: 'jwt-token',
+      expiraEm: new Date(Date.now() + 3_600_000).toISOString(),
+      usuario: { id: 7, nome: 'Ana Souza', email: 'ana@example.com', perfil, referenciaId: 12 }
+    })));
+    renderLogin();
+
+    fillAndSubmit('ana@example.com', 'segredo1');
+
+    expect(await screen.findByRole('heading', { name: 'Portal do aluno' })).toBeVisible();
+  });
+
   it('stores the session returned by the API and redirects', async () => {
     server.use(http.post('/api/auth/login', () => HttpResponse.json({
       token: 'jwt-token',
@@ -50,6 +65,20 @@ describe('LoginPage', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Email ou senha inválidos');
     expect(getSession()).toBeNull();
+  });
+
+  it('links to the password recovery page', async () => {
+    renderLogin();
+
+    fireEvent.click(screen.getByRole('link', { name: 'Esqueci minha senha' }));
+
+    expect(await screen.findByRole('heading', { name: 'Esqueci minha senha' })).toBeVisible();
+  });
+
+  it('shows the success message after a password reset', () => {
+    renderLogin({ mensagem: 'Senha redefinida. Entre com a nova senha.' });
+
+    expect(screen.getByRole('status')).toHaveTextContent('Senha redefinida. Entre com a nova senha.');
   });
 
   it('tells how long to wait when the gateway limits login attempts', async () => {

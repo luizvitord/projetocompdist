@@ -1,5 +1,6 @@
 package com.distrischool.gestao_escolar.aluno;
 
+import com.distrischool.gestao_escolar.common.BuscaTexto;
 import com.distrischool.gestao_escolar.common.RecursoNaoEncontradoException;
 import com.distrischool.gestao_escolar.common.RegraNegocioException;
 import com.distrischool.gestao_escolar.event.StudentCreatedEvent;
@@ -37,7 +38,12 @@ public class AlunoService {
     }
 
     @Transactional(readOnly = true)
-    public Page<AlunoResponse> buscar(String nome, String matricula, Long turmaId, Pageable pageable) {
+    public Page<AlunoResponse> buscar(String nome, String matricula, Long turmaId, String busca, Pageable pageable) {
+        return alunoRepository.findAll(filtros(nome, matricula, turmaId, busca), pageable).map(AlunoResponse::from);
+    }
+
+    /** Filtros da listagem, combinados com E; a exportação usa os mesmos. */
+    static Specification<Aluno> filtros(String nome, String matricula, Long turmaId, String busca) {
         Specification<Aluno> spec = Specification.unrestricted();
         if (StringUtils.hasText(nome)) {
             spec = spec.and(AlunoSpecifications.nomeContem(nome.trim()));
@@ -48,7 +54,11 @@ public class AlunoService {
         if (turmaId != null) {
             spec = spec.and(AlunoSpecifications.matriculadoNaTurma(turmaId));
         }
-        return alunoRepository.findAll(spec, pageable).map(AlunoResponse::from);
+        String termo = BuscaTexto.normalizar(busca);
+        if (termo != null) {
+            spec = spec.and(AlunoSpecifications.busca(termo));
+        }
+        return spec;
     }
 
     @Transactional(readOnly = true)

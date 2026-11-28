@@ -1,5 +1,6 @@
 package com.distrischool.gestao_administrativa.turma;
 
+import com.distrischool.gestao_administrativa.common.BuscaTexto;
 import com.distrischool.gestao_administrativa.common.RecursoNaoEncontradoException;
 import com.distrischool.gestao_administrativa.common.RegraNegocioException;
 import com.distrischool.gestao_administrativa.disciplina.Disciplina;
@@ -8,6 +9,9 @@ import com.distrischool.gestao_administrativa.disciplina.DisciplinaService;
 import com.distrischool.gestao_administrativa.event.ScheduleUpdatedEvent;
 import com.distrischool.gestao_administrativa.event.ScheduleUpdatedEvent.Acao;
 import com.distrischool.gestao_administrativa.event.TeacherAssignedEvent;
+import com.distrischool.gestao_administrativa.horario.BloqueiosGrade;
+import com.distrischool.gestao_administrativa.horario.HorarioAulaRepository;
+import com.distrischool.gestao_administrativa.horario.VerificadorConflitos;
 import com.distrischool.gestao_administrativa.professor.Professor;
 import com.distrischool.gestao_administrativa.professor.ProfessorService;
 import lombok.RequiredArgsConstructor;
@@ -21,8 +25,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.Comparator;
-import java.util.List;
 import java.util.Objects;
 
 @Service
@@ -33,6 +35,10 @@ public class TurmaService {
     private final ProfessorService professorService;
     private final DisciplinaService disciplinaService;
     private final ApplicationEventPublisher eventPublisher;
+    private final MontadorScheduleUpdated montador;
+    private final VerificadorConflitos verificadorConflitos;
+    private final BloqueiosGrade bloqueios;
+    private final HorarioAulaRepository horarioRepository;
 
     @Transactional
     public TurmaResponse criar(TurmaRequest request) {
@@ -48,7 +54,8 @@ public class TurmaService {
     }
 
     @Transactional(readOnly = true)
-    public Page<TurmaResponse> buscar(Integer anoLetivo, Turno turno, Long professorId, Pageable pageable) {
+    public Page<TurmaResponse> buscar(Integer anoLetivo, Turno turno, Long professorId, String busca,
+                                     Pageable pageable) {
         Specification<Turma> spec = Specification.unrestricted();
         if (anoLetivo != null) {
             spec = spec.and(TurmaSpecifications.anoLetivoIgual(anoLetivo));
@@ -58,6 +65,10 @@ public class TurmaService {
         }
         if (professorId != null) {
             spec = spec.and(TurmaSpecifications.possuiProfessor(professorId));
+        }
+        String termo = BuscaTexto.normalizar(busca);
+        if (termo != null) {
+            spec = spec.and(TurmaSpecifications.busca(termo));
         }
         return turmaRepository.findAll(spec, pageable).map(TurmaResponse::from);
     }
@@ -83,7 +94,10 @@ public class TurmaService {
     public void excluir(Long id) {
         Turma turma = obter(id);
         // O evento carrega o último estado da turma, então é montado antes da remoção
-        ScheduleUpdatedEvent evento = montarScheduleUpdated(turma, Acao.REMOVIDA);
+        ScheduleUpdatedEvent evento = montador.montar(turma, Acao.REMOVIDA);
+        // O banco removeria em cascata, mas horários já carregados nesta transação ficariam apontando
+        // para ofertas removidas
+        horarioRepository.deleteAll(horarioRepository.daTurma(id));
         turmaRepository.delete(turma);
         eventPublisher.publishEvent(evento);
     }
@@ -98,10 +112,14 @@ public class TurmaService {
     /**
      * Oferta a disciplina na turma ou, se ela já for ofertada, troca o professor responsável.
      * Um professor ainda não atribuído à turma é atribuído automaticamente.
+     * <p>
+     * Na troca de professor de uma oferta que já tem horários, a grade do novo professor é
+     * conferida antes (409 se algum horário conflitar), com a turma e o professor bloqueados, como
+     * no cadastro de horários.
      */
     @Transactional
     public TurmaResponse ofertarDisciplina(Long turmaId, Long disciplinaId, Long professorId) {
-        Turma turma = obter(turmaId);
+        Turma turma = bloqueios.turma(turmaId);
         Disciplina disciplina = disciplinaService.obter(disciplinaId);
         Professor professor = professorId != null ? professorService.obter(professorId) : null;
         if (!disciplina.isAtiva()) {
@@ -113,6 +131,10 @@ public class TurmaService {
                 .findFirst()
                 .orElse(null);
         boolean mudou = existente == null || !Objects.equals(idDoProfessor(existente), professorId);
+        if (existente != null && mudou && professor != null) {
+            bloqueios.professor(professor);
+            verificadorConflitos.verificarTrocaDeProfessor(existente, professor);
+        }
 
         TurmaDisciplina oferta = existente;
         if (oferta == null) {
@@ -137,10 +159,13 @@ public class TurmaService {
     @Transactional
     public void retirarDisciplina(Long turmaId, Long disciplinaId) {
         Turma turma = obter(turmaId);
-        boolean removida = turma.getDisciplinas().removeIf(td -> td.getDisciplina().getId().equals(disciplinaId));
-        if (!removida) {
-            throw new RecursoNaoEncontradoException("Disciplina na turma " + turma.getCodigo(), disciplinaId);
-        }
+        TurmaDisciplina oferta = turma.getDisciplinas().stream()
+                .filter(td -> td.getDisciplina().getId().equals(disciplinaId))
+                .findFirst()
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Disciplina na turma " + turma.getCodigo(), disciplinaId));
+        // A grade da oferta sai junto (pelo JPA, para nenhum horário carregado ficar sem a oferta)
+        horarioRepository.deleteAll(horarioRepository.daOferta(oferta.getId()));
+        turma.getDisciplinas().remove(oferta);
         publicarScheduleUpdated(turma, Acao.ATUALIZADA);
     }
 
@@ -187,21 +212,7 @@ public class TurmaService {
     }
 
     private void publicarScheduleUpdated(Turma turma, Acao acao) {
-        eventPublisher.publishEvent(montarScheduleUpdated(turma, acao));
-    }
-
-    private static ScheduleUpdatedEvent montarScheduleUpdated(Turma turma, Acao acao) {
-        List<ScheduleUpdatedEvent.DisciplinaOfertada> disciplinas = turma.getDisciplinas().stream()
-                .map(td -> new ScheduleUpdatedEvent.DisciplinaOfertada(
-                        td.getDisciplina().getId(),
-                        td.getDisciplina().getCodigo(),
-                        td.getDisciplina().getNome(),
-                        idDoProfessor(td)))
-                .sorted(Comparator.comparing(ScheduleUpdatedEvent.DisciplinaOfertada::codigo))
-                .toList();
-        return new ScheduleUpdatedEvent(
-                turma.getId(), turma.getCodigo(), turma.getNome(), turma.getAnoLetivo(),
-                turma.getTurno().name(), turma.getCapacidade(), disciplinas, acao, Instant.now());
+        eventPublisher.publishEvent(montador.montar(turma, acao));
     }
 
     private static Long idDoProfessor(TurmaDisciplina oferta) {

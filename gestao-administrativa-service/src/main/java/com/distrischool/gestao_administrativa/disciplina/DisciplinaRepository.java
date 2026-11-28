@@ -13,4 +13,6 @@ public interface DisciplinaRepository extends JpaRepository<Disciplina, Long>, J
 
     @Query("select count(td) > 0 from TurmaDisciplina td where td.disciplina.id = :disciplinaId")
     boolean estaOfertada(@Param("disciplinaId") Long disciplinaId);
+
+    long countByAtivaTrue();
 }

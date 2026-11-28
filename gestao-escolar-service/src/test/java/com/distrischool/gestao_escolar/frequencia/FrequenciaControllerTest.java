@@ -1,11 +1,13 @@
 package com.distrischool.gestao_escolar.frequencia;
 
 import com.distrischool.gestao_escolar.common.RecursoNaoEncontradoException;
+import com.distrischool.gestao_escolar.common.RelogioConfig;
 import com.distrischool.gestao_escolar.common.RegraNegocioException;
 import com.distrischool.gestao_escolar.common.ValidacaoException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -29,11 +31,13 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(FrequenciaController.class)
+@Import(RelogioConfig.class)
 class FrequenciaControllerTest {
 
     private static final String CHAMADA = """
@@ -159,6 +163,34 @@ class FrequenciaControllerTest {
                 .andExpect(jsonPath("$.alunos[0].totalAulas").value(4))
                 .andExpect(jsonPath("$.alunos[0].percentual").value(50.00))
                 .andExpect(jsonPath("$.alunos[0].abaixoDoMinimo").value(true));
+    }
+
+    @Test
+    void relatorioEmCsvComBomEDecimalComVirgula() throws Exception {
+        when(relatorioService.relatorio(eq(12L), isNull(), isNull(), isNull())).thenReturn(new RelatorioFrequenciaResponse(
+                12L, null, null, null, new BigDecimal("75"),
+                List.of(new RelatorioFrequenciaResponse.Aluno(1L, "2026000001", "Maria Silva", 4, 2, 2, 0,
+                        new BigDecimal("50.00"), true))));
+
+        byte[] csv = mockMvc.perform(get("/api/frequencias/relatorio").param("turmaId", "12").param("formato", "csv"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("text/csv;charset=UTF-8"))
+                .andExpect(header().string("Content-Disposition", org.hamcrest.Matchers.startsWith("attachment; filename=\"frequencia-turma-12-")))
+                .andReturn().getResponse().getContentAsByteArray();
+
+        org.assertj.core.api.Assertions.assertThat(new String(csv, java.nio.charset.StandardCharsets.UTF_8)).isEqualTo(
+                "\uFEFFMatrícula;Nome;Aulas;Presenças;Faltas;Atrasos;Frequência (%);Abaixo do mínimo\r\n"
+                        + "2026000001;Maria Silva;4;2;2;0;50,00;Sim\r\n");
+    }
+
+    @Test
+    void relatorioEmPdf() throws Exception {
+        when(relatorioService.relatorio(eq(12L), isNull(), isNull(), isNull())).thenReturn(new RelatorioFrequenciaResponse(
+                12L, null, null, null, new BigDecimal("75"), List.of()));
+
+        mockMvc.perform(get("/api/frequencias/relatorio").param("turmaId", "12").param("formato", "pdf"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_PDF));
     }
 
     @Test

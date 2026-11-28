@@ -40,7 +40,11 @@ import static org.assertj.core.api.Assertions.assertThat;
         "resilience4j.circuitbreaker.configs.default.wait-duration-in-open-state=1h",
         "gateway.resiliencia.retry.espera-inicial=10ms",
         "gateway.resiliencia.login.tentativas=3",
-        "gateway.resiliencia.login.periodo=1h"
+        "gateway.resiliencia.login.periodo=1h",
+        "gateway.resiliencia.esqueci-senha.tentativas=2",
+        "gateway.resiliencia.esqueci-senha.periodo=1h",
+        "gateway.resiliencia.redefinir-senha.tentativas=2",
+        "gateway.resiliencia.redefinir-senha.periodo=1h"
 })
 class ResilienciaGatewayTest {
 
@@ -93,6 +97,8 @@ class ResilienciaGatewayTest {
         registry.add("gateway.escolar-url", () -> url(escolar));
         registry.add("gateway.administrativa-url", () -> url(administrativa));
         registry.add("gateway.usuarios-url", () -> url(usuarios));
+        registry.add("gateway.notificacao-url", () -> url(usuarios));
+        registry.add("gateway.sessao.validar", () -> false);
     }
 
     @BeforeEach
@@ -159,6 +165,28 @@ class ResilienciaGatewayTest {
         assertThat(hits("/api/auth/login")).isEqualTo(3);
         // Only the login is limited
         assertThat(send("GET", "/api/usuarios").statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void limitsPasswordRecoveryPerIpWithSeparateBuckets() throws Exception {
+        for (int i = 0; i < 2; i++) {
+            assertThat(send("POST", "/api/auth/esqueci-senha").statusCode()).isEqualTo(200);
+        }
+
+        HttpResponse<String> blocked = send("POST", "/api/auth/esqueci-senha");
+
+        JsonNode problem = assertProblem(blocked, 429);
+        assertThat(problem.get("detail").asString()).contains("Muitos pedidos de redefinição de senha");
+        assertThat(blocked.headers().firstValue(HttpHeaders.RETRY_AFTER)).hasValueSatisfying(
+                value -> assertThat(Long.parseLong(value)).isPositive());
+        assertThat(hits("/api/auth/esqueci-senha")).isEqualTo(2);
+
+        // The reset itself has its own bucket: the exhausted request bucket does not block it
+        for (int i = 0; i < 2; i++) {
+            assertThat(send("POST", "/api/auth/redefinir-senha").statusCode()).isEqualTo(200);
+        }
+        assertProblem(send("POST", "/api/auth/redefinir-senha"), 429);
+        assertThat(hits("/api/auth/redefinir-senha")).isEqualTo(2);
     }
 
     private static JsonNode assertProblem(HttpResponse<String> response, int status) {

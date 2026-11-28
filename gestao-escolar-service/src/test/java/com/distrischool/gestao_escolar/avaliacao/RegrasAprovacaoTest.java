@@ -55,4 +55,20 @@ class RegrasAprovacaoTest {
         assertThat(RegrasAprovacao.situacaoGeral(status, false, List.of(true))).isEqualTo(esperada);
         assertThat(RegrasAprovacao.situacaoDisciplina(status, false, true)).isEqualTo(esperada);
     }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}, freq abaixo={1}, temMedia={2}, atingiu={3} -> {4}")
+    @org.junit.jupiter.params.provider.CsvSource({
+            "ATIVA, false, true, true, APROVADO",
+            "ATIVA, false, true, false, EM_RECUPERACAO",
+            "TRANCADA, true, true, false, EM_RECUPERACAO",
+            "CONCLUIDA, false, true, true, APROVADO",
+            "CONCLUIDA, false, true, false, REPROVADO",
+            "CONCLUIDA, true, true, true, REPROVADO",
+            "ATIVA, false, false, false, SEM_NOTAS",
+            "CONCLUIDA, true, false, false, SEM_NOTAS"
+    })
+    void desempenhoDoRelatorioSegueARegraDoBoletim(StatusMatricula status, boolean frequenciaAbaixo, boolean temMedia,
+                                                   boolean atingiu, RegrasAprovacao.Desempenho esperado) {
+        assertThat(RegrasAprovacao.desempenho(status, frequenciaAbaixo, temMedia, atingiu)).isEqualTo(esperado);
+    }
 }

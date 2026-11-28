@@ -1,0 +1,58 @@
+# Mailpit: servidor SMTP de desenvolvimento que guarda os e-mails (sem entregar a ninguem) e os mostra
+# numa interface web. O notificacao-service envia por ele o e-mail de redefinicao de senha.
+# Sem estado proprio: as mensagens ficam no /tmp do pod e somem num reinicio.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  labels:
+    app.kubernetes.io/name: mailpit
+    app.kubernetes.io/part-of: distrischool
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mailpit
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mailpit
+        app.kubernetes.io/part-of: distrischool
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.33.1
+          ports:
+            - name: smtp
+              containerPort: 1025
+            - name: http
+              containerPort: 8025
+          env:
+            # Guarda no maximo 500 mensagens; as mais antigas saem primeiro
+            - name: MP_MAX_MESSAGES
+              value: "500"
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi

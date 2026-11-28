@@ -11,8 +11,13 @@ resources:
   - postgres-escolar/statefulset.yaml
   - postgres-usuarios/service.yaml
   - postgres-usuarios/statefulset.yaml
+  - postgres-notificacao/service.yaml
+  - postgres-notificacao/statefulset.yaml
   - kafka/service.yaml
   - kafka/statefulset.yaml
+  # SMTP de desenvolvimento (e-mail de redefinicao de senha); acesso so por port-forward
+  - mailpit/service.yaml
+  - mailpit/deployment.yaml
   - gestao-administrativa-service/service.yaml
   - gestao-administrativa-service/deployment.yaml
   - gestao-administrativa-service/hpa.yaml
@@ -25,11 +30,21 @@ resources:
   - usuarios-service/deployment.yaml
   - usuarios-service/hpa.yaml
   - usuarios-service/pdb.yaml
+  - notificacao-service/service.yaml
+  - notificacao-service/deployment.yaml
+  - notificacao-service/hpa.yaml
+  - notificacao-service/pdb.yaml
   - api-gateway/service.yaml
   - api-gateway/deployment.yaml
   - api-gateway/hpa.yaml
   - api-gateway/pdb.yaml
   - ingress.yaml
+  # Monitoramento (acesso so por port-forward, fora do Ingress)
+  - monitoring/prometheus/rbac.yaml
+  - monitoring/prometheus/service.yaml
+  - monitoring/prometheus/deployment.yaml
+  - monitoring/grafana/service.yaml
+  - monitoring/grafana/deployment.yaml
 
 # Configuracao nao sensivel do gestao-administrativa-service (lida via envFrom).
 # O Secret postgres-administrativa-credentials e definido em cada overlay.
@@ -58,6 +73,25 @@ configMapGenerator:
     literals:
       - SERVER_PORT=8083
       - DB_URL=jdbc:postgresql://postgres-usuarios:5432/usuarios
+      # Outbox do evento password.reset.requested
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      # Endereco do portal usado no link de redefinicao de senha (o frontend roda no Vite, porta 5173)
+      - FRONTEND_URL=http://localhost:5173
+      - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
+  # Configuracao nao sensivel do notificacao-service.
+  # Os Secrets postgres-notificacao-credentials e jwt-secret sao definidos em cada overlay.
+  - name: notificacao-config
+    literals:
+      - SERVER_PORT=8084
+      - DB_URL=jdbc:postgresql://postgres-notificacao:5432/notificacao
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      # Versao da sessao do usuario (token revogado), conferida no CONNECT do WebSocket
+      - USUARIOS_URL=http://usuarios-service:8083
+      # SMTP do Mailpit, sem autenticacao. Um SMTP real teria SPRING_MAIL_USERNAME e
+      # SPRING_MAIL_PASSWORD num Secret, lidos pelo Deployment como o DB_PASSWORD
+      - SPRING_MAIL_HOST=mailpit
+      - SPRING_MAIL_PORT=1025
+      - MAIL_REMETENTE=DistriSchool <nao-responda@distrischool.local>
       - LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs
   - name: api-gateway-config
     literals:
@@ -65,4 +99,20 @@ configMapGenerator:
       - ADMINISTRATIVA_URL=http://gestao-administrativa-service:8081
       - ESCOLAR_URL=http://gestao-escolar-service:8082
       - USUARIOS_URL=http://usuarios-service:8083
+      - NOTIFICACAO_URL=http://notificacao-service:8084
       - FRONTEND_ORIGIN=http://localhost:5173
+  # Configuracao do Prometheus: descoberta de pods e as mesmas regras de alerta do Docker Compose
+  - name: prometheus-config
+    files:
+      - monitoring/prometheus/prometheus.yml
+      - monitoring/prometheus/alertas.yml
+  # Provisionamento do Grafana: os mesmos arquivos que o Docker Compose monta
+  - name: grafana-datasources
+    files:
+      - monitoring/grafana/datasources.yml
+  - name: grafana-dashboards-provider
+    files:
+      - monitoring/grafana/dashboards.yml
+  - name: grafana-dashboards
+    files:
+      - monitoring/grafana/distrischool-visao-geral.json

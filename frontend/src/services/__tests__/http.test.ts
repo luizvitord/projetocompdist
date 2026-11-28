@@ -1,7 +1,7 @@
 import { delay, http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { api, NETWORK_MESSAGE, TIMEOUT_MESSAGE, UNAVAILABLE_MESSAGE } from '../http';
+import { api, NETWORK_MESSAGE, nomeDoArquivo, TIMEOUT_MESSAGE, UNAVAILABLE_MESSAGE } from '../http';
 import { clearSession, saveSession } from '../session';
 
 const server = setupServer();
@@ -35,6 +35,31 @@ describe('gateway API client', () => {
     await api.get('/turmas');
 
     expect(authorization).toBe('Bearer jwt-token');
+    clearSession();
+  });
+
+  it('never sends the stored token to the public password recovery routes, nor treats their 401 as an expired session', async () => {
+    saveSession({
+      token: 'token-vencido',
+      expiraEm: new Date(Date.now() + 60_000).toISOString(),
+      usuario: { id: 1, nome: 'Coordenação', email: 'coordenacao@distrischool.com', perfil: 'ADMIN', referenciaId: null }
+    });
+    const headers: (string | null)[] = [];
+    server.use(
+      http.post('/api/auth/esqueci-senha', ({ request }) => {
+        headers.push(request.headers.get('Authorization'));
+        return HttpResponse.json({ mensagem: 'ok' }, { status: 202 });
+      }),
+      http.post('/api/auth/redefinir-senha', ({ request }) => {
+        headers.push(request.headers.get('Authorization'));
+        return new HttpResponse(null, { status: 204 });
+      })
+    );
+
+    await expect(api.post('/auth/esqueci-senha', { email: 'a@b.c' })).resolves.toEqual({ mensagem: 'ok' });
+    await expect(api.post('/auth/redefinir-senha', { token: 't', senha: '123456' })).resolves.toBeUndefined();
+
+    expect(headers).toEqual([null, null]);
     clearSession();
   });
 
@@ -192,5 +217,39 @@ describe('friendly messages', () => {
     await expect(api.post('/auth/login', {})).rejects.toMatchObject({
       status: 429, detail: 'Muitas tentativas. Aguarde um momento e tente novamente.'
     });
+  });
+
+  it('downloads a file as a Blob with the name from Content-Disposition and the bearer token', async () => {
+    saveSession({
+      token: 'jwt-token', expiraEm: new Date(Date.now() + 60_000).toISOString(),
+      usuario: { id: 1, nome: 'Coordenação', email: 'coordenacao@distrischool.com', perfil: 'ADMIN', referenciaId: null }
+    });
+    let pedido = '';
+    server.use(http.get('/api/alunos/exportar', ({ request }) => {
+      pedido = `${new URL(request.url).search} ${request.headers.get('Authorization')}`;
+      return new HttpResponse('a;b', { headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="alunos-20261127.csv"' } });
+    }));
+
+    const arquivo = await api.download('/alunos/exportar', { query: { formato: 'csv', busca: 'ana' } });
+
+    expect(arquivo.nomeArquivo).toBe('alunos-20261127.csv');
+    // O Blob do jsdom não tem text(); o tamanho basta para conferir o conteúdo recebido
+    expect(arquivo.blob.size).toBe(3);
+    expect(pedido).toBe('?formato=csv&busca=ana Bearer jwt-token');
+    clearSession();
+  });
+
+  it('retries a download on 503 and turns errors into ApiProblem', async () => {
+    let tentativas = 0;
+    server.use(http.get('/api/relatorio', () => { tentativas += 1; return tentativas === 1 ? unavailable() : HttpResponse.json({ status: 403, detail: 'Sem permissão' }, { status: 403 }); }));
+
+    await expect(api.download('/relatorio')).rejects.toMatchObject({ name: 'ApiProblem', status: 403, detail: 'Sem permissão' });
+    expect(tentativas).toBe(2);
+  });
+
+  it('reads the file name from filename* (UTF-8) before filename', () => {
+    expect(nomeDoArquivo(`attachment; filename="relat.pdf"; filename*=UTF-8''relat%C3%B3rio.pdf`)).toBe('relatório.pdf');
+    expect(nomeDoArquivo('attachment; filename=simples.csv')).toBe('simples.csv');
+    expect(nomeDoArquivo(null)).toBe('arquivo');
   });
 });

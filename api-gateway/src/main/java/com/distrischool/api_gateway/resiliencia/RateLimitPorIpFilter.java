@@ -15,9 +15,10 @@ import org.springframework.web.servlet.function.ServerResponse;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Limita {@code POST /api/auth/login} por IP de origem (token bucket do Bucket4j), contra força
- * bruta de senhas. Excedido o limite, responde 429 com ProblemDetail e {@code Retry-After}, sem
- * chegar ao usuarios-service.
+ * Limita um {@code POST} público por IP de origem (token bucket do Bucket4j): o login, contra força
+ * bruta de senhas, e as rotas de recuperação de senha, contra envio de e-mails em massa. Excedido o
+ * limite, responde 429 com ProblemDetail e {@code Retry-After}, sem chegar ao usuarios-service.
+ * Cada instância tem os próprios buckets, então cada rota tem um limite independente.
  * <p>
  * O IP é o {@code remoteAddr} da requisição; com {@code server.forward-headers-strategy=native}, o
  * Tomcat o preenche a partir do {@code X-Forwarded-For} enviado pelos proxies da rede interna
@@ -27,25 +28,47 @@ import java.util.concurrent.TimeUnit;
  * O filtro Bucket4j do Spring Cloud Gateway responde 429 sem corpo e exige um ProxyManager
  * assíncrono; por isso este filtro usa o Bucket4j diretamente.
  */
-public class LoginRateLimitFilter implements HandlerFilterFunction<ServerResponse, ServerResponse> {
+public class RateLimitPorIpFilter implements HandlerFilterFunction<ServerResponse, ServerResponse> {
 
-    static final String LOGIN = "/api/auth/login";
+    public static final String LOGIN = "/api/auth/login";
+    public static final String ESQUECI_SENHA = "/api/auth/esqueci-senha";
+    public static final String REDEFINIR_SENHA = "/api/auth/redefinir-senha";
 
-    private final ResilienciaProperties.Login config;
+    private final String caminho;
+    private final ResilienciaProperties.Limite config;
+    private final String titulo;
     private final Cache<String, Bucket> buckets;
 
-    public LoginRateLimitFilter(ResilienciaProperties.Login config) {
+    /**
+     * @param caminho rota limitada (só {@code POST})
+     * @param titulo  título do ProblemDetail, também usado no início do detalhe
+     */
+    public RateLimitPorIpFilter(String caminho, ResilienciaProperties.Limite config, String titulo) {
+        this.caminho = caminho;
         this.config = config;
+        this.titulo = titulo;
         this.buckets = Caffeine.newBuilder()
                 .maximumSize(100_000)
                 .expireAfterAccess(config.periodo())
                 .build();
     }
 
+    public static RateLimitPorIpFilter login(ResilienciaProperties.Limite config) {
+        return new RateLimitPorIpFilter(LOGIN, config, "Muitas tentativas de login");
+    }
+
+    public static RateLimitPorIpFilter esqueciSenha(ResilienciaProperties.Limite config) {
+        return new RateLimitPorIpFilter(ESQUECI_SENHA, config, "Muitos pedidos de redefinição de senha");
+    }
+
+    public static RateLimitPorIpFilter redefinirSenha(ResilienciaProperties.Limite config) {
+        return new RateLimitPorIpFilter(REDEFINIR_SENHA, config, "Muitas tentativas de redefinição de senha");
+    }
+
     @Override
     public ServerResponse filter(ServerRequest request, HandlerFunction<ServerResponse> next) throws Exception {
         if (!HttpMethod.POST.equals(request.method())
-                || !LOGIN.equals(request.requestPath().pathWithinApplication().value())) {
+                || !caminho.equals(request.requestPath().pathWithinApplication().value())) {
             return next.handle(request);
         }
         Bucket bucket = buckets.get(request.servletRequest().getRemoteAddr(), ip -> novoBucket());
@@ -57,8 +80,8 @@ public class LoginRateLimitFilter implements HandlerFilterFunction<ServerRespons
         HttpStatus status = HttpStatus.TOO_MANY_REQUESTS;
         return Problemas.builder(status)
                 .header(HttpHeaders.RETRY_AFTER, String.valueOf(segundos))
-                .body(Problemas.corpo(status, "Muitas tentativas de login",
-                        "Muitas tentativas de login. Aguarde " + segundos + " segundos e tente novamente.", request));
+                .body(Problemas.corpo(status, titulo,
+                        titulo + ". Aguarde " + segundos + " segundos e tente novamente.", request));
     }
 
     private Bucket novoBucket() {

@@ -7,7 +7,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Rota pública: é a única que o api-gateway libera sem token. */
+/** Rota pública: o api-gateway a libera sem token, assim como as de recuperação de senha. */
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor

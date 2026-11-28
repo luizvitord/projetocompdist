@@ -58,7 +58,7 @@ ao novo pacote. Recupere também o `AlunoControllerTest` e o `StudentCreatedEven
 Mantenha o comportamento existente:
 - Campos: `nome`, `dataNascimento` (passada), `endereco`, `telefone`, `email`
 - Número de matrícula gerado pelo servidor a partir de uma sequence, no formato ano + 6 dígitos
-- `POST /api/alunos`, `GET /api/alunos` (paginado; filtros `nome`, `matricula`, `turmaId`),
+- `POST /api/alunos`, `GET /api/alunos` (paginado; filtros `nome`, `matricula`, `turmaId`, `busca`),
   `GET/PUT/DELETE /api/alunos/{id}`
 - O filtro `turmaId` agora usa as matrículas com status `ATIVA` (Etapa 4)
 - Evento `student.created` (mesmo payload de antes)
@@ -123,7 +123,7 @@ Vínculo de um aluno com uma turma em um ano letivo.
 
 **Endpoints:**
 - `POST /api/matriculas` — `{ "alunoId": 1, "turmaId": 12 }`
-- `GET /api/matriculas` — paginado; filtros `alunoId`, `turmaId`, `anoLetivo`, `status`
+- `GET /api/matriculas` — paginado; filtros `alunoId`, `turmaId`, `anoLetivo`, `status`, `busca`
 - `GET /api/matriculas/{id}`
 - `PATCH /api/matriculas/{id}/status` — `{ "status": "TRANCADA", "motivo": "..." }`
 - `POST /api/matriculas/{id}/transferencia` — `{ "turmaDestinoId": 15, "motivo": "..." }`
@@ -197,7 +197,7 @@ Vínculo de um aluno com uma turma em um ano letivo.
   senão `APROVADO` se todas as disciplinas atingirem a média mínima; senão `REPROVADO_POR_NOTA`
 
 **Endpoints:**
-- `POST /api/avaliacoes`, `GET /api/avaliacoes` (paginado; filtros `turmaId`, `disciplinaId`,
+- `POST /api/avaliacoes`, `GET /api/avaliacoes` (paginado; filtros `turmaId`, `disciplinaId`, `busca`,
   `bimestre`), `GET/PUT/DELETE /api/avaliacoes/{id}`
 - `POST /api/avaliacoes/{id}/notas` — lançamento em lote: `[{ "matriculaId": 4, "valor": 8.5 }]`;
   409 se alguma matrícula já tiver nota (correção é pelo endpoint abaixo)
@@ -218,7 +218,7 @@ Vínculo de um aluno com uma turma em um ano letivo.
     - `k8s/base/gestao-escolar-service/` (Deployment com probes do Actuator, Service, HPA)
     - ConfigMap `gestao-escolar-config`: `SERVER_PORT=8082`,
       `DB_URL=jdbc:postgresql://postgres-escolar:5432/gestao_escolar`,
-      `KAFKA_BOOTSTRAP_SERVERS=kafka:9092`,
+      `KAFKA_BOOTSTRAP_SERVERS=kafka:29092`,
       `ADMINISTRATIVA_URL=http://gestao-administrativa-service:8081`,
       `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs`
     - Overlay do minikube: imagem `gestao-escolar-service:dev`, `imagePullPolicy: Never` e
@@ -272,13 +272,17 @@ Contrato do `schedule.updated`:
     { "disciplinaId": 3, "codigo": "MAT", "nome": "Matemática", "professorId": 7 }
   ],
   "acao": "ATUALIZADA",
-  "occurredAt": "2026-10-24T11:00:00Z"
+  "occurredAt": "2026-10-24T11:00:00Z",
+  "horarios": [
+    { "horarioId": 40, "disciplinaId": 3, "diaSemana": "SEGUNDA", "horaInicio": "07:00", "horaFim": "07:50", "sala": "Sala 2" }
+  ]
 }
 ```
 
 `acao`: `CRIADA`, `ATUALIZADA` ou `REMOVIDA`. `disciplinas` traz sempre a lista completa.
-`capacidade` e `professorId` podem ser `null`. Ignore campos desconhecidos (o produtor pode
-adicionar campos novos).
+`capacidade` e `professorId` podem ser `null`. `horarios` (grade de horários da turma) é
+opcional e este serviço não o usa. Ignore campos desconhecidos (o produtor pode adicionar campos
+novos; `ScheduleUpdatedDeserializacaoTest` confere).
 
 ### Publica
 
@@ -295,6 +299,84 @@ Todos após o commit da transação, em JSON sem cabeçalhos de tipo Java, com
 
 Os eventos usam `alunoId` (e não `matriculaId`) nas listas porque os consumidores conhecem
 alunos, não matrículas.
+
+
+### Parâmetro `busca` das listagens
+
+As listagens aceitam `busca` (opcional, até 100 caracteres; acima disso, 400 com `ProblemDetail`):
+procura o texto, sem diferenciar maiúsculas nem acentos, em qualquer um dos campos da tabela e se
+combina (E) com os outros filtros. Vazio ou só com espaços = sem filtro. Os acentos são removidos
+pela função `unaccent` do PostgreSQL (extensão criada por migration), nos dois lados da comparação;
+o texto vai como parâmetro da consulta e `%`/`_` digitados valem como texto. Implementação em
+`common/BuscaTexto` e nas `*Specifications`; testes de Specification com PostgreSQL real
+(Testcontainers, pulados sem Docker).
+
+| Endpoint | Campos pesquisados |
+|---|---|
+| `GET /api/alunos` | nome, número de matrícula, email |
+| `GET /api/matriculas` | nome e número de matrícula do aluno; código e nome da turma (`turma_replica`) |
+| `GET /api/avaliacoes` | descrição; código e nome da turma; nome da disciplina (`turma_disciplina_replica`) |
+
+### Exportação de alunos
+
+`GET /api/alunos/exportar?formato=csv|pdf` aceita os mesmos filtros da listagem (`nome`,
+`matricula`, `turmaId`, `busca`) e responde com `Content-Disposition: attachment;
+filename="alunos-AAAAMMDD.csv|pdf"`. Colunas (LGPD: nunca endereço, telefone ou e-mail): matrícula,
+nome, data de nascimento, turma e situação da matrícula (a vigente mais recente; sem ela, a mais
+recente). Lê em páginas de 500 alunos e escreve direto na resposta (`StreamingResponseBody`);
+`ExportacaoAlunosPostgresTest` exporta ~5.000 alunos em menos de 2 s nos dois formatos. Só ADMIN
+(regra do gateway). O log registra o id do usuário (claim `sub` do token repassado pelo gateway),
+o formato, quais filtros foram usados (sem o texto digitado) e a quantidade. CSV e PDF no pacote
+`relatorio/` (cópia do gestao-administrativa-service: os serviços não compartilham código).
+
+### Relatórios gerais
+
+Todos aceitam `formato=json|csv|pdf` (padrão `json`); CSV e PDF saem como anexo.
+
+| Endpoint | Conteúdo |
+|---|---|
+| `GET /api/frequencias/relatorio?turmaId=&disciplinaId=&dataInicio=&dataFim=` | Frequência por aluno (existente; ganhou a exportação) |
+| `GET /api/relatorios/desempenho?turmaId=&disciplinaId=` | Por disciplina: alunos, média da turma, maior e menor média, aprovados, em recuperação, reprovados, sem notas |
+| `GET /api/relatorios/ocupacao?anoLetivo=` | Por turma: capacidade, matrículas ativas, vagas e % de ocupação |
+| `GET /api/relatorios/visao-geral?anoLetivo=` | Totais de alunos, turmas, professores e disciplinas, matrículas ativas, frequência média e média geral |
+
+- **Desempenho**: a média de cada aluno vem de `CalculoMedias` e a classificação de
+  `RegrasAprovacao.desempenho` (mesma regra do boletim). Com a matrícula concluída vale a situação
+  final; em curso, a parcial: média ≥ mínima conta como aprovado e abaixo dela como em
+  recuperação. Notas e avaliações são lidas em duas consultas e a frequência vem agregada do banco;
+  o resumo por disciplina é feito sobre as médias calculadas (a média ponderada com recuperação não
+  é uma agregação de SQL).
+- **Ocupação e visão geral**: agregações em SQL (`RelatoriosRepository`, `count ... FILTER` e
+  `GROUP BY`). Frequência média = presenças e atrasos / registros de chamada do ano; média geral =
+  média simples das notas do ano normalizadas para 0–10. Professores e disciplinas vêm de
+  `GET {ADMINISTRATIVA_URL}/api/relatorios/totais` pelo `AdministrativaClient` (circuit breaker,
+  sem novas tentativas); fora do ar, saem `null` com `dadosAdministrativosDisponiveis=false`.
+- Não foi preciso índice novo (sem migration V8): as junções usam as chaves únicas existentes
+  (`registro_frequencia (chamada_id, matricula_id)`, `nota (avaliacao_id, matricula_id)`) e os índices
+  de `matricula (turma_id, status)` e `turma_replica (ano_letivo)`.
+
+### Notas de uma avaliação
+
+`GET /api/avaliacoes/{id}/notas/relatorio?formato=json|csv|pdf` (tela "Ver notas", só leitura; ADMIN e
+PROFESSOR pela regra geral das consultas no gateway): cada matrícula ATIVA da turma e as encerradas que já
+têm nota, com o número de matrícula, o nome, `notaId`, a nota (ou nula) e a situação `LANCADA`/`PENDENTE`,
+mais a nota máxima, a média, a maior e a menor das notas lançadas. A consulta é uma junção em SQL
+(`NotasAvaliacaoRepository`, ordem pelo nome sem acentos). O arquivo (`notas-avaliacao-<id>-AAAAMMDD`)
+traz só aluno, matrícula, nota, nota máxima e situação.
+
+### Boletim detalhado
+
+`GET /api/alunos/{alunoId}/notas?anoLetivo=` (obrigatório): por disciplina e bimestre, as avaliações do
+aluno (turma, descrição, tipo, data, peso, nota máxima) com `notaId`, a nota (ou nula) e a situação
+`LANCADA`/`PENDENTE`, mais o total de avaliações, as lançadas e as pendentes do bimestre. Mesma regra do
+boletim para escolher as avaliações (nota do aluno ou data no período de uma matrícula dele na turma;
+com duas matrículas na mesma turma, vale a nota da mais recente) e 404 para um ano sem matrícula. Uma
+única consulta em `BoletimDetalhadoRepository` (CTE das matrículas do ano, `DISTINCT ON` para a nota e
+`count(...) OVER (PARTITION BY disciplina, bimestre)` para as contagens). As médias ficam no boletim,
+cujo contrato não mudou: o frontend junta as duas respostas.
+
+`GET /api/avaliacoes` também aceita `dataInicio` e `dataFim` (AAAA-MM-DD, inclusive), usados pelo
+calendário escolar do portal para trazer as avaliações de um mês.
 
 ## Padrões de implementação
 
