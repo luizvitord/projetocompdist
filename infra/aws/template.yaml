@@ -1,0 +1,192 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: DistriSchool demo - two K3s nodes and HTTPS via CloudFront, no paid-plan upgrade.
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+  AmiId:
+    Type: AWS::EC2::Image::Id
+  CloudFrontPrefixListId:
+    Type: String
+  K3sVersion:
+    Type: String
+    Default: v1.35.10+k3s1
+    AllowedValues: [v1.35.10+k3s1]
+Resources:
+  NodeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: ClusterJoin
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: ssm:PutParameter
+                Resource: !Sub arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${AWS::StackName}/k3s-token
+      Tags: [{Key: Project, Value: distrischool-demo}]
+  NodeProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref NodeRole]
+  ClusterGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Internal K3s communication only
+      VpcId: !Ref VpcId
+      Tags: [{Key: Project, Value: distrischool-demo}]
+  ClusterApi:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref ClusterGroup
+      SourceSecurityGroupId: !Ref ClusterGroup
+      IpProtocol: tcp
+      FromPort: 6443
+      ToPort: 6443
+  ClusterKubelet:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref ClusterGroup
+      SourceSecurityGroupId: !Ref ClusterGroup
+      IpProtocol: tcp
+      FromPort: 10250
+      ToPort: 10250
+  ClusterOverlay:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref ClusterGroup
+      SourceSecurityGroupId: !Ref ClusterGroup
+      IpProtocol: udp
+      FromPort: 8472
+      ToPort: 8472
+  WebGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: CloudFront to Traefik
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourcePrefixListId: !Ref CloudFrontPrefixListId
+      Tags: [{Key: Project, Value: distrischool-demo}]
+  Server:
+    Type: AWS::EC2::Instance
+    DependsOn: [ClusterApi, ClusterKubelet, ClusterOverlay]
+    Properties:
+      ImageId: !Ref AmiId
+      InstanceType: m7i-flex.large
+      IamInstanceProfile: !Ref NodeProfile
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds: [!Ref ClusterGroup, !Ref WebGroup]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: {VolumeSize: 40, VolumeType: gp3, DeleteOnTermination: true}
+      Tags:
+        - {Key: Name, Value: distrischool-demo-server}
+        - {Key: Project, Value: distrischool-demo}
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -eu
+          dnf install -y python3 tar gzip curl-minimal
+          systemctl enable --now amazon-ssm-agent
+          mkdir -p /etc/distrischool
+          chmod 700 /etc/distrischool
+          curl -fsSL --retry 5 https://raw.githubusercontent.com/k3s-io/k3s/${K3sVersion}/install.sh -o /etc/distrischool/install-k3s.sh
+          INSTALL_K3S_VERSION='${K3sVersion}' sh /etc/distrischool/install-k3s.sh server --node-label distrischool.io/node=server --write-kubeconfig-mode 600
+          for attempt in $(seq 1 120); do
+            if test -s /var/lib/rancher/k3s/server/token; then break; fi
+            sleep 5
+          done
+          aws ssm put-parameter --region '${AWS::Region}' --name '/${AWS::StackName}/k3s-token' --type SecureString --value file:///var/lib/rancher/k3s/server/token --overwrite >/dev/null
+          touch /etc/distrischool/bootstrap-complete
+  ServerAddress:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags: [{Key: Project, Value: distrischool-demo}]
+  ServerAddressAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt ServerAddress.AllocationId
+      InstanceId: !Ref Server
+  Worker:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref AmiId
+      InstanceType: m7i-flex.large
+      IamInstanceProfile: !Ref NodeProfile
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds: [!Ref ClusterGroup]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: {VolumeSize: 40, VolumeType: gp3, DeleteOnTermination: true}
+      Tags:
+        - {Key: Name, Value: distrischool-demo-worker}
+        - {Key: Project, Value: distrischool-demo}
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -eu
+          dnf install -y python3 tar gzip curl-minimal
+          systemctl enable --now amazon-ssm-agent
+          mkdir -p /etc/distrischool
+          chmod 700 /etc/distrischool
+          umask 077
+          for attempt in $(seq 1 180); do
+            if aws ssm get-parameter --region '${AWS::Region}' --name '/${AWS::StackName}/k3s-token' --with-decryption --query Parameter.Value --output text > /etc/distrischool/join-token 2>/dev/null; then break; fi
+            sleep 5
+          done
+          test -s /etc/distrischool/join-token
+          curl -fsSL --retry 5 https://raw.githubusercontent.com/k3s-io/k3s/${K3sVersion}/install.sh -o /etc/distrischool/install-k3s.sh
+          INSTALL_K3S_VERSION='${K3sVersion}' K3S_URL='https://${Server.PrivateIp}:6443' K3S_TOKEN_FILE=/etc/distrischool/join-token sh /etc/distrischool/install-k3s.sh agent --node-label distrischool.io/node=worker
+          touch /etc/distrischool/bootstrap-complete
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    DependsOn: ServerAddressAssociation
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: DistriSchool academic demo
+        HttpVersion: http2
+        IPV6Enabled: true
+        PriceClass: PriceClass_All
+        Origins:
+          - Id: k3s
+            DomainName: !Join ['', ['ec2-', !Join ['-', !Split ['.', !Ref ServerAddress]], !Sub '.${AWS::Region}.compute.amazonaws.com']]
+            CustomOriginConfig:
+              HTTPPort: 80
+              OriginProtocolPolicy: http-only
+              OriginReadTimeout: 60
+        DefaultCacheBehavior:
+          TargetOriginId: k3s
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachedMethods: [GET, HEAD]
+          Compress: true
+          CachePolicyId: 413f1603-4f69-4fb8-a44f-50be52e206ba
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+      Tags: [{Key: Project, Value: distrischool-demo}]
+Outputs:
+  ServerId:
+    Value: !Ref Server
+  WorkerId:
+    Value: !Ref Worker
+  PublicUrl:
+    Value: !Sub https://${Distribution.DomainName}
+  DistributionId:
+    Value: !Ref Distribution
+  ServerPublicIp:
+    Value: !Ref ServerAddress
