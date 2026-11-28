@@ -34,13 +34,12 @@ export function LoginPage() {
     }
   }
 
-  return <AuthCard titulo="Acesso ao DistriSchool" subtitulo="Entre com seu e-mail e senha."
-    rodape={<p className="mt-6 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">Primeiro acesso da coordenação: <strong>coordenacao@distrischool.com</strong> · <strong>123456</strong></p>}>
+  return <AuthCard titulo="Acesso ao DistriSchool" subtitulo="Entre com seu e-mail e senha.">
     {/* Depois de redefinir a senha, a tela de redefinição volta para cá com esta mensagem */}
     {state?.mensagem ? <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">{state.mensagem}</p> : null}
     <form className="mt-6 space-y-4" onSubmit={submit}>
       <label className="block text-sm font-medium text-slate-700">E-mail
-        <input required name="email" type="email" autoComplete="username" className={inputClass} placeholder="coordenacao@distrischool.com" />
+        <input required name="email" type="email" autoComplete="username" className={inputClass} placeholder="seu@email.com" />
       </label>
       <label className="block text-sm font-medium text-slate-700">Senha
         <input required name="password" type="password" autoComplete="current-password" className={inputClass} placeholder="••••••" />
