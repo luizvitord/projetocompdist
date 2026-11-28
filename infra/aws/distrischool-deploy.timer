@@ -1,0 +1,11 @@
+[Unit]
+Description=Verificar a release latest do DistriSchool a cada cinco minutos
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+Unit=distrischool-deploy.service
+
+[Install]
+WantedBy=timers.target

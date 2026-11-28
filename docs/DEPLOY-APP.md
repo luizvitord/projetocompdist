@@ -1,0 +1,77 @@
+# Deploy da aplicação na AWS
+
+A aplicação roda em dois nós K3s. O CloudFront entrega HTTPS na mesma origem para o portal, `/api` e `/ws`. O Traefik recebe HTTP na porta 80 e encaminha ao nginx da imagem `frontend`, que já faz os proxies da API e do WebSocket. A exposição da infraestrutura e sua criação são descritas em [AWS](AWS.md).
+
+O overlay `k8s/overlays/aws` mantém duas réplicas iniciais dos cinco serviços Java, seus HPAs/PDBs e duas réplicas do frontend. PostgreSQL e Kafka usam `local-path`, presos ao nó com label `distrischool.io/node=server`; o segundo nó usa `distrischool.io/node=worker`. Isso preserva os volumes entre deploys, mas não torna os bancos ou o Kafka altamente disponíveis. A exclusão da infraestrutura pode remover os dados; deploy da aplicação não apaga PVCs nem faz prune.
+
+## Contrato publicado
+
+Cada release `deploy-<SHA de 40 caracteres>` contém `release.json` e `deploy.tar.gz`. O JSON usa `schemaVersion: 1`, `repository`, `commit`, `images` e `bundle` (`url`, `sha256`). As seis imagens são identificadas por `ghcr.io/luizvitord/projetocompdist/<serviço>@sha256:<digest>`. O bundle contém somente YAML/JSON rastreados de `k8s/base` e `k8s/overlays/aws`, sem `.env`, `.secrets`, credenciais ou executáveis.
+
+Somente releases estáveis publicadas pelo fluxo de `master` tornam-se `latest`. Uma release de branch é prerelease e exige seleção explícita. A branch `feat/aws-cicd` não promove código automaticamente para `master`.
+
+O reconciliador valida repositório, tag, os seis digests, URL dos assets e SHA-256 do bundle antes do apply. A extração aceita apenas arquivos YAML/JSON nos dois caminhos permitidos e rejeita links, travessia de diretórios, arquivos ocultos e excesso de tamanho. Não executa scripts da release.
+
+## Instalação inicial
+
+O bootstrap de infraestrutura instala arquivos confiáveis fora do bundle:
+
+- `/opt/distrischool/deploy.py` e `/opt/distrischool/configurar-env.py`, pertencentes a root;
+- `/etc/distrischool/app.env`, privado, com as seis variáveis geradas por `scripts/configurar-env.py`;
+- `/etc/distrischool/deploy.env`, privado, com a configuração do reconciliador;
+- `/etc/distrischool/kubeconfig`, credencial limitada ao namespace `distrischool`;
+- as unidades `distrischool-deploy.service` e `distrischool-deploy.timer`.
+
+O conteúdo de `deploy.env` segue este formato, usando a URL real da distribuição:
+
+```dotenv
+REPOSITORY=luizvitord/projetocompdist
+PUBLIC_URL=https://exemplo.cloudfront.net
+ENV_FILE=/etc/distrischool/app.env
+KUBECONFIG=/etc/distrischool/kubeconfig
+STATE_DIR=/var/lib/distrischool
+```
+
+O usuário Linux `distrischool` precisa ler esses arquivos privados e escrever somente seu diretório de estado. O instalador deve manter o ownership dos arquivos de estado compatível com esse usuário após o bootstrap. Nunca copie `.env` para GitHub, imagens ou bundle.
+
+O primeiro apply usa temporariamente a credencial administrativa do K3s e `--bootstrap`, pois cria o namespace. Os deploys seguintes usam o kubeconfig limitado e não aplicam objetos Namespace. A instalação das credenciais de automação e do timer é responsabilidade do bootstrap de infraestrutura.
+
+Exemplo no nó, por SSM, com os demais valores do ambiente já carregados pelo instalador:
+
+```sh
+KUBECONFIG=/etc/rancher/k3s/k3s.yaml python3 /opt/distrischool/deploy.py \
+  --bootstrap --release-tag deploy-0123456789abcdef0123456789abcdef01234567
+```
+
+`ENV_FILE` deve existir e ser válido antes de qualquer criação de recurso. O reconciliador reutiliza o helper instalado para preparar os seis arquivos privados do SecretGenerator em um diretório temporário. Os nomes dos Secrets são estáveis. Se um Secret existente divergir do arquivo privado, o deploy falha antes de alterar os recursos; não rotaciona senha de banco ou JWT silenciosamente.
+
+A URL pública substitui `FRONTEND_URL` do serviço de usuários (links de redefinição de senha) e `FRONTEND_ORIGIN` do gateway (CORS). `/ws` continua autenticado pelo JWT no frame STOMP CONNECT. Mailpit, Prometheus e Grafana permanecem internos, acessíveis administrativamente por túnel/port-forward.
+
+## Atualização, consulta e rollback
+
+O timer roda como usuário `distrischool`, consulta a release `latest` e espera cinco minutos após o fim de cada execução antes da próxima. `flock` impede duas implantações simultâneas com o mesmo diretório de estado. A configuração de cinco minutos segue o plano de implementação e substitui o intervalo preliminar de um minuto citado no design.
+
+```sh
+sudo systemctl enable --now distrischool-deploy.timer
+sudo systemctl start distrischool-deploy.service
+sudo systemctl status distrischool-deploy.timer
+sudo journalctl -u distrischool-deploy.service --since today
+```
+
+Uma release já aplicada com a mesma URL é um no-op depois de verificar o bundle e a consistência dos Secrets. Após o apply, o reconciliador espera os rollouts dos bancos, Kafka, serviços Java, frontend, Mailpit, Prometheus e Grafana. O smoke público confirma HTML, login e handshake WebSocket com STOMP CONNECT autenticado. Não cria alunos, notas ou outros dados de E2E.
+
+O smoke usa o administrador inicial existente. Caso essa credencial seja alterada, defina `SMOKE_EMAIL` e `SMOKE_PASSWORD` no `deploy.env` privado para uma conta válida. Senha e token não aparecem nos logs. Não passe senhas como argumentos de linha de comando.
+
+`/var/lib/distrischool/release.json` é atualizado atomicamente somente após rollout e smoke bem-sucedidos. `status.json` registra o resultado e o commit da tentativa. Uma falha mantém a última release bem-sucedida no estado, mas o cluster pode estar parcialmente atualizado; examine Pods/eventos antes de tentar novamente. A saída de erro do kubectl não é reproduzida no journal, pois pode conter patches de Secrets.
+
+Para reaplicar uma release anterior, execute o mesmo CLI com `--release-tag deploy-<SHA anterior>`, com o ambiente carregado e a credencial limitada. Pare temporariamente o timer durante uma investigação/rollback, pois a próxima consulta `latest` aplicará novamente a versão promovida. O rollback abrange imagens e manifests; não reverte migrações Flyway nem dados de PostgreSQL/Kafka.
+
+## Validação local sem AWS
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s infra/aws/tests -p test_deploy.py
+python3 scripts/configurar-env.py --output .env.teste --kubernetes-dir k8s/overlays/aws/.secrets
+kubectl kustomize k8s/overlays/aws > /tmp/distrischool-render.yaml
+```
+
+Use somente credenciais fictícias nessa validação. O YAML renderizado contém Secrets codificados em base64 e não deve ser versionado ou publicado. A renderização direta contém digests e URL placeholder; o reconciliador gera uma kustomization pai com os digests validados e a URL pública antes de aplicar. Os testes locais não substituem a verificação de pull anônimo no GHCR, provisionamento K3s e acesso HTTPS/WebSocket reais.

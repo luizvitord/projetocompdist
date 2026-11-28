@@ -1,0 +1,105 @@
+# Digests/URL placeholder: o reconciliador injeta os valores da release validada.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: distrischool
+resources:
+- ../../base
+- frontend.yaml
+- ingress.yaml
+images:
+- name: api-gateway
+  newName: ghcr.io/luizvitord/projetocompdist/api-gateway
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+- name: usuarios-service
+  newName: ghcr.io/luizvitord/projetocompdist/usuarios-service
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+- name: gestao-administrativa-service
+  newName: ghcr.io/luizvitord/projetocompdist/gestao-administrativa-service
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+- name: gestao-escolar-service
+  newName: ghcr.io/luizvitord/projetocompdist/gestao-escolar-service
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+- name: notificacao-service
+  newName: ghcr.io/luizvitord/projetocompdist/notificacao-service
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+- name: frontend
+  newName: ghcr.io/luizvitord/projetocompdist/frontend
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+patches:
+- patch: "apiVersion: v1\nkind: Namespace\nmetadata:\n  name: distrischool\n$patch: delete"
+- patch: "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: distrischool\n$patch: delete"
+- patch: "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata:\n  name: distrischool-ws\n$patch: delete"
+- target:
+    kind: StatefulSet
+  patch: '[{"op": "add", "path": "/spec/template/spec/nodeSelector", "value": {"distrischool.io/node": "server"}}, {"op":
+    "add", "path": "/spec/volumeClaimTemplates/0/spec/storageClassName", "value": "local-path"}]'
+- target:
+    kind: Deployment
+    name: api-gateway
+  patch: '[{"op": "replace", "path": "/spec/replicas", "value": 2}, {"op": "add", "path": "/spec/template/spec/topologySpreadConstraints",
+    "value": [{"maxSkew": 1, "topologyKey": "kubernetes.io/hostname", "whenUnsatisfiable": "ScheduleAnyway", "labelSelector":
+    {"matchLabels": {"app.kubernetes.io/name": "api-gateway"}}}]}]'
+- target:
+    kind: Deployment
+    name: usuarios-service
+  patch: '[{"op": "replace", "path": "/spec/replicas", "value": 2}, {"op": "add", "path": "/spec/template/spec/topologySpreadConstraints",
+    "value": [{"maxSkew": 1, "topologyKey": "kubernetes.io/hostname", "whenUnsatisfiable": "ScheduleAnyway", "labelSelector":
+    {"matchLabels": {"app.kubernetes.io/name": "usuarios-service"}}}]}]'
+- target:
+    kind: Deployment
+    name: gestao-administrativa-service
+  patch: '[{"op": "replace", "path": "/spec/replicas", "value": 2}, {"op": "add", "path": "/spec/template/spec/topologySpreadConstraints",
+    "value": [{"maxSkew": 1, "topologyKey": "kubernetes.io/hostname", "whenUnsatisfiable": "ScheduleAnyway", "labelSelector":
+    {"matchLabels": {"app.kubernetes.io/name": "gestao-administrativa-service"}}}]}]'
+- target:
+    kind: Deployment
+    name: gestao-escolar-service
+  patch: '[{"op": "replace", "path": "/spec/replicas", "value": 2}, {"op": "add", "path": "/spec/template/spec/topologySpreadConstraints",
+    "value": [{"maxSkew": 1, "topologyKey": "kubernetes.io/hostname", "whenUnsatisfiable": "ScheduleAnyway", "labelSelector":
+    {"matchLabels": {"app.kubernetes.io/name": "gestao-escolar-service"}}}]}]'
+- target:
+    kind: Deployment
+    name: notificacao-service
+  patch: '[{"op": "replace", "path": "/spec/replicas", "value": 2}, {"op": "add", "path": "/spec/template/spec/topologySpreadConstraints",
+    "value": [{"maxSkew": 1, "topologyKey": "kubernetes.io/hostname", "whenUnsatisfiable": "ScheduleAnyway", "labelSelector":
+    {"matchLabels": {"app.kubernetes.io/name": "notificacao-service"}}}]}]'
+configMapGenerator:
+- name: usuarios-config
+  behavior: merge
+  literals:
+  - FRONTEND_URL=https://distrischool.invalid
+- name: api-gateway-config
+  behavior: merge
+  literals:
+  - FRONTEND_ORIGIN=https://distrischool.invalid
+secretGenerator:
+- name: postgres-administrativa-credentials
+  envs:
+  - .secrets/postgres-administrativa.env
+  options:
+    disableNameSuffixHash: true
+- name: postgres-escolar-credentials
+  envs:
+  - .secrets/postgres-escolar.env
+  options:
+    disableNameSuffixHash: true
+- name: postgres-usuarios-credentials
+  envs:
+  - .secrets/postgres-usuarios.env
+  options:
+    disableNameSuffixHash: true
+- name: postgres-notificacao-credentials
+  envs:
+  - .secrets/postgres-notificacao.env
+  options:
+    disableNameSuffixHash: true
+- name: jwt-secret
+  envs:
+  - .secrets/jwt.env
+  options:
+    disableNameSuffixHash: true
+- name: grafana-admin
+  envs:
+  - .secrets/grafana.env
+  options:
+    disableNameSuffixHash: true
