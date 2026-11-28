@@ -21,6 +21,7 @@
       frequencia       Chamadas, relatorio por turma e frequencia por aluno
       notas            Avaliacoes, lancamento e correcao de notas, historico
       boletim          Medias, recuperacao e situacao (CURSANDO, APROVADO, REPROVADO_*)
+      notas-avaliacao  Ver notas (lancar, ver, corrigir, historico, CSV/PDF) e boletim detalhado
       busca            Parametro busca das listagens (sem acento, sem maiusculas, filtros, 400)
       fluxo            Fluxo funcional completo de um aluno
       relatorios       Exportacao de alunos e relatorios gerais (JSON, CSV, PDF; so ADMIN)
@@ -117,7 +118,7 @@ $Ctx = @{
 }
 
 $PastaModulos = Join-Path $PSScriptRoot 'e2e'
-foreach ($modulo in @('Nucleo', 'Http', 'Docker', 'Dados', 'Stomp', 'SecaoLogin', 'SecaoPerfis', 'SecaoRecuperacaoSenha', 'SecaoInfra', 'SecaoAdministrativa', 'SecaoHorarios', 'SecaoEscolar', 'SecaoBusca', 'SecaoFluxo', 'SecaoRelatorios', 'SecaoNotificacoes',
+foreach ($modulo in @('Nucleo', 'Http', 'Docker', 'Dados', 'Stomp', 'SecaoLogin', 'SecaoPerfis', 'SecaoRecuperacaoSenha', 'SecaoInfra', 'SecaoAdministrativa', 'SecaoHorarios', 'SecaoEscolar', 'SecaoBusca', 'SecaoFluxo', 'SecaoRelatorios', 'SecaoNotasAvaliacao', 'SecaoNotificacoes',
                       'SecaoResiliencia', 'SecaoRateLimit')) {
     . (Join-Path $PastaModulos ($modulo + '.ps1'))
 }
@@ -135,6 +136,7 @@ $Catalogo = @(
     @{ Id = 'frequencia';                 Nome = 'Frequencia';                                        Funcao = 'Invoke-SecaoFrequencia';                ParaContainers = $false }
     @{ Id = 'notas';                      Nome = 'Avaliacoes e notas';                                Funcao = 'Invoke-SecaoNotas';                     ParaContainers = $false }
     @{ Id = 'boletim';                    Nome = 'Boletim';                                           Funcao = 'Invoke-SecaoBoletim';                   ParaContainers = $false }
+    @{ Id = 'notas-avaliacao';            Nome = 'Notas por avaliacao e boletim detalhado';           Funcao = 'Invoke-SecaoNotasAvaliacao';            ParaContainers = $false }
     @{ Id = 'busca';                      Nome = 'Busca nas listagens';                               Funcao = 'Invoke-SecaoBusca';                     ParaContainers = $false }
     @{ Id = 'fluxo';                      Nome = 'Fluxo funcional';                                   Funcao = 'Invoke-SecaoFluxo';                     ParaContainers = $false }
     @{ Id = 'relatorios';                 Nome = 'Exportacao e relatorios';                           Funcao = 'Invoke-SecaoRelatorios';                ParaContainers = $false }

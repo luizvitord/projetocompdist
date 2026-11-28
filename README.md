@@ -40,8 +40,14 @@ Com `docker compose up -d --build` no ar, entre em `http://localhost:5173` como 
 4. **Exportação de alunos**: em **Alunos**, busque um nome e use **Exportar CSV** / **Exportar PDF**.
 5. **Relatórios**: no menu **Relatórios**, escolha uma turma nos cartões de frequência e desempenho e
    exporte cada relatório; o painel inicial mostra os indicadores da visão geral.
+6. **Notas**: em **Avaliações e notas**, use **Lançar notas** numa avaliação, preencha parte dos alunos
+   e salve; abra de novo (as notas lançadas aparecem, os outros alunos como "pendente"), altere uma nota,
+   informe o motivo e salve; **Histórico** mostra a correção. **Ver notas** mostra a tabela só de leitura
+   com média, maior e menor nota e exporta CSV e PDF. No detalhe do aluno (e no portal dele), o
+   **Boletim detalhado** mostra cada avaliação com a nota, por disciplina e bimestre.
 
-O `scripts/e2e.ps1` confere tudo isso pela API (seções `recuperacao-senha`, `horarios` e `relatorios`).
+O `scripts/e2e.ps1` confere tudo isso pela API (seções `recuperacao-senha`, `horarios`, `relatorios` e
+`notas-avaliacao`).
 
 ## Recuperação de senha
 
@@ -77,6 +83,23 @@ professores e disciplinas pedidos ao `gestao-administrativa-service`) e o
 `gestao-administrativa-service` (carga horária). Endpoints e definições em
 [gestao-escolar-service/CLAUDE.md](gestao-escolar-service/CLAUDE.md#relatórios-gerais).
 
+## Notas por avaliação e boletim detalhado
+
+- **Lançar notas** (Avaliações e notas): carrega as matrículas da turma e as notas já lançadas da
+  avaliação (relacionadas pelo `matriculaId`) e mostra a nota máxima. Para cada aluno, a nota fica
+  "lançada" ou "pendente". As notas novas vão juntas no `POST /api/avaliacoes/{id}/notas`; uma nota
+  lançada que foi alterada vai no `PUT /api/notas/{id}`, com o motivo, que fica gravado no histórico
+  (link **Histórico**).
+- **Ver notas** (ADMIN e PROFESSOR): é só leitura. A tabela mostra aluno, matrícula, nota, nota máxima e
+  situação, além da média, da maior e da menor nota, com **Exportar CSV** / **Exportar PDF**. API:
+  `GET /api/avaliacoes/{id}/notas/relatorio?formato=json|csv|pdf`.
+- **Boletim detalhado** (detalhe do aluno e portal): mostra, por disciplina e bimestre, cada avaliação
+  (descrição, tipo, data, peso e nota ou "pendente"), a média do bimestre e a média anual. API:
+  `GET /api/alunos/{id}/notas?anoLetivo=`. As médias continuam vindo do boletim, que não mudou. No
+  portal, o gateway só libera o aluno ligado à conta; para qualquer outro aluno responde 403.
+
+Detalhes em [gestao-escolar-service/CLAUDE.md](gestao-escolar-service/CLAUDE.md#boletim-detalhado).
+
 ## Grade de horários, agenda do professor e calendário
 
 - **Grade da turma**: no detalhe da turma, aba **Grade de horários** (dias × horários). A
@@ -95,7 +118,7 @@ segunda às 07:00 numa delas e tente a mesma hora na outra (409). Regras e endpo
 
 ## Portal do aluno e do responsável
 
-Usuários `ALUNO` e `RESPONSAVEL` entram pelo mesmo login e vão para `/portal`: dados do aluno ligado à conta, seletor de ano letivo (pelas matrículas dele), boletim, frequência e a central de notificações. Eles não veem a navegação da coordenação, e as URLs dela redirecionam para o portal. O gateway só deixa esses perfis lerem o aluno cujo id é o `referenciaId` do token; todo o resto responde `403` ([regras](docs/AUTENTICACAO.md#aluno-e-responsavel-só-o-aluno-ligado-à-conta)).
+Usuários `ALUNO` e `RESPONSAVEL` entram pelo mesmo login e vão para `/portal`: dados do aluno ligado à conta, seletor de ano letivo (pelas matrículas dele), boletim, boletim detalhado (a nota de cada avaliação), frequência e a central de notificações. Eles não veem a navegação da coordenação, e as URLs dela redirecionam para o portal. O gateway só deixa esses perfis lerem o aluno cujo id é o `referenciaId` do token; todo o resto responde `403` ([regras](docs/AUTENTICACAO.md#aluno-e-responsavel-só-o-aluno-ligado-à-conta)).
 
 Para entrar no portal, a coordenação cria a conta em **Usuários** e escolhe o perfil `ALUNO` ou `RESPONSAVEL`. Informe no campo de vínculo o id do aluno correspondente (`referenciaId`) e faça login com a nova conta.
 
