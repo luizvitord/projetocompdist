@@ -42,6 +42,18 @@ jobs:
           cache-dependency-path: ${{ matrix.service }}/pom.xml
       - name: Confirmar Docker para Testcontainers
         run: docker info > /dev/null
+      - name: Preparar Maven Wrapper (download com tentativas limitadas)
+        working-directory: ${{ matrix.service }}
+        run: |
+          for attempt in 1 2 3; do
+            if sh ./mvnw --version; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
       - name: Executar testes
         working-directory: ${{ matrix.service }}
         run: sh ./mvnw --batch-mode --no-transfer-progress clean test
