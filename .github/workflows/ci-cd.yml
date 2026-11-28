@@ -112,6 +112,7 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts/tests -v
           python3 -m unittest discover -s infra/aws/tests -v
+          pwsh -NoProfile -File scripts/tests/test_oferta_replica.ps1
       - name: Validar Compose e renderizar Kubernetes com valores efêmeros
         run: |
           python3 scripts/configurar-env.py --output "$RUNNER_TEMP/config.env" --kubernetes-dir k8s/overlays/minikube/.secrets

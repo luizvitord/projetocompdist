@@ -17,7 +17,7 @@ A `master` continua recebendo código por merge. Uma falha de teste impede a pub
 
 - Cinco jobs Maven com Java 21, Docker disponível e relatórios Surefire. O script `scripts/ci/verify_surefire.py` rejeita testes ignorados, relatórios ausentes e suítes Testcontainers que não executaram, inclusive as que herdam a configuração de PostgreSQL de uma classe base.
 - Frontend com Node 22: `npm ci`, Vitest, ESLint e build TypeScript/Vite.
-- Testes Python de configuração/implantação, validação de Docker Compose e renderização Kustomize dos overlays Minikube e AWS.
+- Testes Python de configuração/implantação, teste PowerShell da sincronização da réplica E2E, validação de Docker Compose e renderização Kustomize dos overlays Minikube e AWS. A preparação exige que o evento Kafka esperado tenha sido aplicado antes de usar a oferta da disciplina, mantendo o prazo de 20 segundos.
 - E2E completo no Docker Compose do runner, incluindo Kafka, notificações, WebSocket, recuperação de senha, monitoramento e seções que desligam/religam serviços. Cada execução usa um projeto Compose próprio e credenciais efêmeras. O `finally` do workflow remove os containers e volumes desse ambiente.
 
 O bootstrap do Maven tenta baixar a distribuição até três vezes. Nos builds Docker, `scripts/ci/retry-wrapper-download.sh` permite até três tentativas somente para a falha conhecida desse download. Erros de compilação e suítes de testes não são repetidos automaticamente.
@@ -65,6 +65,7 @@ Para reproduzir os testes dos helpers sem Docker:
 
 ```powershell
 python -m unittest discover -s scripts/tests -p test_release.py -v
+pwsh -NoProfile -File scripts/tests/test_oferta_replica.ps1
 ```
 
 ## Referências
