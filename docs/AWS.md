@@ -97,6 +97,33 @@ aws ssm delete-parameters --profile distrischool --region us-east-2 --names /dis
 
 ## Diagnóstico e apresentação
 
+### EC2 bloqueada por verificação da conta
+
+Na tentativa de 28/11/2026, a criação da instância retornou:
+
+> This account is currently blocked and not recognized as a valid account
+
+O preflight confirmou Free plan, estado `ACTIVE` e saldo de créditos, mas esses resultados não
+comprovam que a conta foi liberada para criar EC2. Essa falha bloqueia o provisionamento antes da
+instalação do K3s; não indica falha do reconciliador ou da aplicação.
+
+Abra o [atendimento de verificação da conta indicado pelo erro](https://support.console.aws.amazon.com/support/home?region=us-east-1#/case/create?issueType=customer-service&serviceCode=account-management&categoryCode=account-verification)
+na conta pessoal usada no deploy, informando a mensagem e a região da tentativa (`us-east-2`).
+A liberação depende da AWS. Não altere o Free plan nem faça upgrade para tentar contornar esse bloqueio.
+
+O estado observado após a tentativa foi `ROLLBACK_COMPLETE` na stack `distrischool-demo`, com
+todos os recursos listados em `DELETE_COMPLETE` e nenhuma instância EC2. O registro vazio da stack
+foi removido e uma consulta posterior confirmou que ela não existe mais.
+O parâmetro privado SSM `/distrischool-demo/app-env` foi preservado para uma nova tentativa, mantendo
+as mesmas credenciais. Não há URL pública nem smoke AWS concluído nessa tentativa.
+
+Depois da confirmação de liberação pela AWS, confira o estado com `status` e aguarde a remoção do
+registro da stack antes de repetir `check` e `provision`. A instalação da aplicação ainda exige uma
+release `deploy-<SHA>` efetivamente publicada após os checks do CI; a publicação da branch e do PR
+não substitui essa etapa.
+
+### Cluster disponível
+
 `status` mostra plano, stack, eventos e outputs com URL e IDs de instância. Use o Systems Manager
 para abrir uma sessão no server e executar:
 
