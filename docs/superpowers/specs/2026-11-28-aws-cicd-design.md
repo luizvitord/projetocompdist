@@ -38,6 +38,23 @@ Na EC2, um serviço/timer consulta o manifesto público aprovado a cada minuto e
 
 Manifesto de release e rotina de reconciliação devem fazer parte do código versionado. A rotina tem permissões Kubernetes limitadas ao namespace da aplicação. Não executar arbitrariamente scripts recém-baixados como root. Mudanças na infraestrutura e no próprio mecanismo de entrega passam pelo provisionamento via CLI. GITHUB_TOKEN publica os artefatos; configurar pacotes GHCR como públicos e testar pull anônimo antes de depender do deploy. A conta CLI tem push, mas uma alteração que exija admin do proprietário será entregue pronta para ele executar.
 
+## Proteção contra abuso e consumo de créditos — requisitos antes da publicação
+O estado FREE/ACTIVE foi confirmado pela API. Segundo as regras atuais, esgotar créditos nesse plano suspende a conta/projetos; não inicia cobrança no cartão automaticamente. Essa proteção depende de manter o plano. Upgrade e ativação de advanced features são proibidos no escopo. Acessos comuns ao site não devem ter capacidade de mudar o plano; comprometimento da identidade administrativa é um risco separado, mitigado com MFA e credenciais temporárias. MFA ainda precisa ser confirmado pelo titular; não foi habilitado por esta preparação.
+
+A implementação precisa cumprir e verificar:
+- Recusar provisionamento se a conta não for a pessoal esperada, ou se o plano não for FREE/ACTIVE. Nunca executar UpgradeAccountPlan, ativar advanced features, contratar planos/produtos pagos ou transferir a conta para outra organização para contornar limitações.
+- Criar permissões mínimas para os nós, sem capacidade de mudar faturamento, criar novas máquinas ou ampliar privilégios. A conta nova possui permissões gerenciadas particulares; verificar as permissões efetivas do instance profile. Não utilizar o acesso administrativo do login local dentro de EC2, imagens ou GitHub. Não tentar modificar SCPs/roles humanas gerenciadas.
+- Proteger a identidade pessoal com MFA e não publicar tokens de sessão. O GitHub continua sem credenciais AWS.
+- Remover a dica de senha inicial da tela pública e substituir a credencial inicial no bootstrap privado, antes da liberação externa. Gerar JWT e senhas de banco próprios; o deploy deve falhar se detectar valores de desenvolvimento no ambiente AWS.
+- Para esta demonstração, propor acesso limitado a uma lista de IPs de apresentadores/avaliadores, aplicada na borda antes da aplicação. Essa lista será definida na preparação do ensaio, sem inventar endereços. O login da aplicação continua obrigatório. Acesso público irrestrito exige decisão explícita e reavaliação dos controles.
+- Adicionar limites gerais de requisições, tamanho de corpo e conexões WebSocket na entrada. Validar a cadeia de proxies para atribuir o IP real e impedir falsificação dos headers usados pelos limites. Os limites atuais cobrem apenas login e dois endpoints de reset, por IP e por réplica; não constituem proteção geral contra DDoS.
+- Manter origin restrita a CloudFront e ao cabeçalho secreto, impedir acesso direto público às APIs internas e não publicar Swagger, Actuator, bancos, Kafka ou painéis administrativos. Aplicar NetworkPolicy e contas de serviço sem tokens desnecessários. Exigir IMDSv2 e bloquear acesso dos pods às credenciais do nó; confirmar isso com um teste, sem depender apenas da configuração declarada.
+- Manter exatamente duas EC2, sem Cluster Autoscaler ou mecanismo que aumente máquinas por tráfego. Limitar HPA, recursos do namespace, logs, retenção e conexões. HPA altera pods, não a quantidade de EC2. Isso limita expansão de capacidade, mas tráfego e serviços de borda ainda podem consumir créditos.
+- Consultar saldo regularmente e prever parada conservadora antes de esgotar créditos. O limiar inicial proposto é preservar USD 50 para a apresentação; ajustável explicitamente conforme data/ensaio. Dados de custo podem atrasar, e desligamento/alertas não são um teto financeiro instantâneo. Parar EC2 também não zera EBS/endereço nem necessariamente CloudFront. A condição de ausência de cobrança continua sendo permanecer no Free plan.
+- Documentar fechar o acesso externo, parar e remover recursos ao terminar. Nenhuma dessas medidas permite afirmar que invasão, indisponibilidade ou consumo abusivo de créditos são impossíveis.
+
+Estado atual: esses itens são requisitos a implementar, não controles já instalados. A revisão foi estática e não substitui testes de segurança do ambiente final. Não publicar a configuração atual de desenvolvimento como está.
+
 ## Custo e encerramento
 Somente as duas EC2 custam USD 0,19152 por hora, aproximadamente USD 4,60 por dia ligado. EBS, IPv4 público, CloudFront e tráfego são consumo adicional dos créditos e serão estimados antes da criação; isso não é um total fechado. O limite relevante é permanecer FREE e ACTIVE, com saldo; o script deve recusar criar recursos na conta errada ou no Paid plan. Um comando de parada desliga as EC2 quando não houver ensaio/apresentação. Parar EC2 não elimina custos de volumes/endereço; um comando separado remove todo o ambiente após a apresentação, com confirmação explícita por destruir dados. Não agendar desligamento em horário desconhecido da apresentação.
 
@@ -59,3 +76,9 @@ https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up
 https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html
 https://docs.aws.amazon.com/cli/latest/reference/freetier/get-account-plan-state.html
 https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html
+
+## Referências adicionais de cobrança e segurança
+https://docs.aws.amazon.com/accounts/latest/reference/upgrade-account.html
+https://docs.aws.amazon.com/accounts/latest/reference/activate-advanced-features.html
+https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html
+https://docs.aws.amazon.com/service-authorization/latest/reference/list_freetier.html
