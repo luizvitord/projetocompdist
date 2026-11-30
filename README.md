@@ -417,13 +417,20 @@ ProblemDetail) e `event/` (outbox e Kafka).
 - Janylson Filho ([@JanylsonFilho](https://github.com/JanylsonFilho))
 - [@gbrlevi](https://github.com/gbrlevi)
 
-## AWS e CI/CD
+## Azure, AWS e CI/CD
 
-O ambiente temporário usa duas EC2/K3s e CloudFront HTTPS. GitHub Actions testa os cinco serviços
-Java, frontend, manifests e E2E isolado antes de publicar as seis imagens e a release. O cluster
-consulta releases estáveis e atualiza automaticamente após um merge aprovado na master.
+A implantação de demonstração foi preparada para duas VMs Azure com K3s e HTTPS via Caddy.
+A alternativa AWS usa EC2/K3s e CloudFront; seu provisionamento ficou bloqueado pela verificação
+da conta. A integração Azure ainda precisa de provisionamento e validação reais: código e CI
+aprovados não comprovam um ambiente público funcionando.
+
+GitHub Actions testa os cinco serviços Java, frontend, infraestrutura, manifests e E2E isolado
+antes de publicar seis imagens e uma release. Com o timer habilitado, o cluster consulta releases
+estáveis publicadas após merge na master. A branch `feat/aws-cicd` publica apenas prévias,
+instaladas explicitamente; este fluxo não faz merge.
 
 - [Variáveis de ambiente e dados existentes](docs/AMBIENTE.md)
+- [Criar a conta gratuita e operar a Azure](docs/AZURE.md)
 - [Provisionar, parar e remover a AWS](docs/AWS.md)
 - [Pipeline e primeira publicação dos pacotes GHCR](docs/CI-CD.md)
 - [Reconciliação, diagnóstico e rollback](docs/DEPLOY-APP.md)

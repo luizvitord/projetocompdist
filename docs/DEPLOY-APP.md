@@ -1,6 +1,16 @@
-# Deploy da aplicação na AWS
+# Deploy da aplicação em K3s — Azure e AWS
 
-A aplicação roda em dois nós K3s. O CloudFront entrega HTTPS na mesma origem para o portal, `/api` e `/ws`. O Traefik recebe HTTP na porta 80 e encaminha ao nginx da imagem `frontend`, que já faz os proxies da API e do WebSocket. A exposição da infraestrutura e sua criação são descritas em [AWS](AWS.md).
+A aplicação roda em dois nós K3s, com a mesma origem HTTPS para portal, `/api` e `/ws`.
+Na Azure, Caddy recebe 80/443 no servidor e encaminha HTTP ao IP privado do servidor no NodePort
+30880 do Traefik. Na AWS, CloudFront encaminha HTTP ao Traefik na porta 80. O Traefik chega ao
+nginx da imagem `frontend`, que já faz os proxies da API e do WebSocket. Veja a criação e operação
+em [Azure](AZURE.md) e [AWS](AWS.md).
+
+O reconciliador `infra/aws/deploy.py`, seu bootstrap e `k8s/overlays/aws` são compartilhados.
+Os nomes mantêm compatibilidade com releases anteriores; o deploy da aplicação não chama APIs AWS.
+O gerenciador Azure `install` prepara server/worker e executa a instalação da release. O comando
+`provision` cria somente os recursos ARM. A integração Azure ainda requer validação real de HTTPS,
+login e WebSocket; os testes locais não comprovam essa implantação.
 
 O overlay `k8s/overlays/aws` mantém duas réplicas iniciais dos cinco serviços Java, seus HPAs/PDBs e duas réplicas do frontend. PostgreSQL e Kafka usam `local-path`, presos ao nó com label `distrischool.io/node=server`; o segundo nó usa `distrischool.io/node=worker`. Isso preserva os volumes entre deploys, mas não torna os bancos ou o Kafka altamente disponíveis. A exclusão da infraestrutura pode remover os dados; deploy da aplicação não apaga PVCs nem faz prune.
 
@@ -22,21 +32,24 @@ O bootstrap de infraestrutura instala arquivos confiáveis fora do bundle:
 - `/etc/distrischool/kubeconfig`, credencial limitada ao namespace `distrischool`;
 - as unidades `distrischool-deploy.service` e `distrischool-deploy.timer`.
 
-O conteúdo de `deploy.env` segue este formato, usando a URL real da distribuição:
+O conteúdo de `deploy.env` segue este formato, usando a URL pública real do ambiente:
 
 ```dotenv
 REPOSITORY=luizvitord/projetocompdist
-PUBLIC_URL=https://exemplo.cloudfront.net
+PUBLIC_URL=https://exemplo.eastus2.cloudapp.azure.com
 ENV_FILE=/etc/distrischool/app.env
 KUBECONFIG=/etc/distrischool/kubeconfig
 STATE_DIR=/var/lib/distrischool
 ```
 
+Na AWS, `PUBLIC_URL` usa o domínio CloudFront; na Azure, usa o FQDN retornado pela Public IP,
+com certificado validado pelo Caddy.
+
 O usuário Linux `distrischool` precisa ler esses arquivos privados e escrever somente seu diretório de estado. O instalador deve manter o ownership dos arquivos de estado compatível com esse usuário após o bootstrap. Nunca copie `.env` para GitHub, imagens ou bundle.
 
 O primeiro apply usa temporariamente a credencial administrativa do K3s e `--bootstrap`, pois cria o namespace. Os deploys seguintes usam o kubeconfig limitado e não aplicam objetos Namespace. A instalação das credenciais de automação e do timer é responsabilidade do bootstrap de infraestrutura.
 
-Exemplo no nó, por SSM, com os demais valores do ambiente já carregados pelo instalador:
+Exemplo executado no servidor via Azure Managed Run Command ou AWS SSM, com os demais valores do ambiente já carregados pelo instalador:
 
 ```sh
 KUBECONFIG=/etc/rancher/k3s/k3s.yaml python3 /opt/distrischool/deploy.py \
@@ -66,7 +79,7 @@ O smoke usa o administrador inicial existente. Caso essa credencial seja alterad
 
 Para reaplicar uma release anterior, execute o mesmo CLI com `--release-tag deploy-<SHA anterior>`, com o ambiente carregado e a credencial limitada. Pare temporariamente o timer durante uma investigação/rollback, pois a próxima consulta `latest` aplicará novamente a versão promovida. O rollback abrange imagens e manifests; não reverte migrações Flyway nem dados de PostgreSQL/Kafka.
 
-## Validação local sem AWS
+## Validação local sem criar recursos de nuvem
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s infra/aws/tests -p test_deploy.py

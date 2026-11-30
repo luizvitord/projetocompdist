@@ -1,4 +1,4 @@
-name: CI e entrega AWS
+name: CI e entrega Kubernetes
 
 on:
   pull_request:
@@ -112,6 +112,7 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts/tests -v
           python3 -m unittest discover -s infra/aws/tests -v
+          python3 -m unittest discover -s infra/azure/tests -v
           pwsh -NoProfile -File scripts/tests/test_oferta_replica.ps1
       - name: Validar Compose e renderizar Kubernetes com valores efêmeros
         run: |

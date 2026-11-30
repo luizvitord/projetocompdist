@@ -25,7 +25,7 @@ k8s/
 │       └── grafana/             # Deployment + Service; datasource e dashboards (também usados pelo Compose)
 └── overlays/
     ├── minikube/                # desenvolvimento local: imagens locais + Secrets do .env
-    └── aws/                     # EC2/K3s: digests GHCR + frontend/Traefik + Secrets privados
+    └── aws/                     # K3s em Azure/AWS: digests GHCR + frontend/Traefik + Secrets privados
 ```
 
 Novos serviços (relatórios...) entram como novas pastas em
@@ -53,10 +53,21 @@ Novos serviços (relatórios...) entram como novas pastas em
 - [minikube](https://minikube.sigs.k8s.io/docs/start/)
 - `kubectl`
 
-## Ambiente AWS
+## Ambientes Azure e AWS
 
-O overlay `aws` é aplicado pelo reconciliador de releases. Veja [AWS](../docs/AWS.md) e
+O overlay `aws` é compartilhado pelos dois ambientes K3s. O nome é mantido para preservar
+os bundles de releases existentes; não contém dependências de APIs AWS. Usa duas réplicas
+iniciais por serviço Java e do frontend, quatro PostgreSQL e Kafka em `local-path`, com volumes
+presos ao nó `distrischool.io/node=server` e segundo nó `distrischool.io/node=worker`.
+
+Na Azure, Caddy termina HTTPS no host e encaminha ao Traefik pelo NodePort 30880. Na AWS,
+CloudFront encaminha HTTP ao Traefik na porta 80. Ambos chegam ao nginx do frontend para
+portal, `/api` e `/ws`. A infraestrutura configura esses pontos de entrada; o reconciliador
+aplica o mesmo overlay com os digests e a URL pública da release.
+
+Veja [Azure](../docs/AZURE.md), [AWS](../docs/AWS.md) e o
 [protocolo de implantação](../docs/DEPLOY-APP.md); não aplique seus digests placeholder diretamente.
+K3s nas VMs Azure não é AKS. O deploy Azure real ainda depende da validação da conta e do ambiente.
 
 ## Subindo no minikube
 
