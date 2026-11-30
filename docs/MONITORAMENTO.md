@@ -10,7 +10,7 @@ Prometheus na coleta, não pela aplicação.
 | | Endereço | Observação |
 |---|---|---|
 | Prometheus | `http://localhost:9090` | alvos em `/targets`, alertas em `/alerts`; retenção de 2 dias |
-| Grafana | `http://localhost:3001` | `admin` / `distrischool` (só desenvolvimento); o dashboard abre na página inicial |
+| Grafana | `http://localhost:3001` | `admin` / valor de `GRAFANA_ADMIN_PASSWORD` no `.env` privado; o dashboard abre na página inicial |
 
 Arquivos:
 

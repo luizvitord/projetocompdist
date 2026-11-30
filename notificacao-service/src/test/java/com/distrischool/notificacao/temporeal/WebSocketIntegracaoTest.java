@@ -14,6 +14,8 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
@@ -51,7 +53,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -68,6 +69,11 @@ import static org.mockito.Mockito.when;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         classes = WebSocketIntegracaoTest.Aplicacao.class)
 class WebSocketIntegracaoTest {
+
+    @DynamicPropertySource
+    static void segredoDoTeste(DynamicPropertyRegistry registry) {
+        registry.add("JWT_SECRET", () -> TestTokens.SEGREDO);
+    }
 
     @SpringBootConfiguration
     @ImportAutoConfiguration({
@@ -116,15 +122,17 @@ class WebSocketIntegracaoTest {
     }
 
     @AfterEach
-    void desconectar() {
+    void desconectar() throws InterruptedException {
         sessoesAbertas.stream().filter(StompSession::isConnected).forEach(StompSession::disconnect);
+        // O evento de desconexao e assincrono; nao deixar sessoes do teste anterior no contexto.
+        aguardarSessoesAtivas(0);
     }
 
     /** Cliente conectado e inscrito em /user/queue/notificacoes, com o que ele recebeu. */
     private record Cliente(StompSession sessao, BlockingQueue<Map<String, Object>> recebidas, StompHeaders connected) {
     }
 
-    private CompletableFuture<StompSession> conectar(String authorization, AtomicReference<StompHeaders> connected) {
+    private CompletableFuture<StompSession> conectar(String authorization, CompletableFuture<StompHeaders> connected) {
         WebSocketStompClient cliente = new WebSocketStompClient(new StandardWebSocketClient());
         cliente.setMessageConverter(new JacksonJsonMessageConverter());
         StompHeaders connectHeaders = new StompHeaders();
@@ -136,16 +144,18 @@ class WebSocketIntegracaoTest {
                 new StompSessionHandlerAdapter() {
                     @Override
                     public void afterConnected(StompSession session, StompHeaders connectedHeaders) {
-                        connected.set(connectedHeaders);
+                        connected.complete(connectedHeaders);
                     }
                 });
     }
 
     private Cliente conectarEAssinar(String perfil, Long referenciaId) throws Exception {
-        AtomicReference<StompHeaders> connected = new AtomicReference<>();
+        CompletableFuture<StompHeaders> connected = new CompletableFuture<>();
         StompSession sessao = conectar(TestTokens.bearer(perfil, referenciaId), connected)
                 .get(ESPERA.toSeconds(), TimeUnit.SECONDS);
         sessoesAbertas.add(sessao);
+        // O future da sessao termina antes do callback afterConnected; aguarde os headers também.
+        StompHeaders cabecalhosConnected = connected.get(ESPERA.toSeconds(), TimeUnit.SECONDS);
         BlockingQueue<Map<String, Object>> recebidas = new LinkedBlockingQueue<>();
         sessao.subscribe(StompAutenticacaoInterceptor.DESTINO_DO_USUARIO, new StompFrameHandler() {
             @Override
@@ -159,7 +169,7 @@ class WebSocketIntegracaoTest {
                 recebidas.add((Map<String, Object>) payload);
             }
         });
-        return new Cliente(sessao, recebidas, connected.get());
+        return new Cliente(sessao, recebidas, cabecalhosConnected);
     }
 
     private static final class ParameterizedMapa extends org.springframework.core.ParameterizedTypeReference<Map<String, Object>> {
@@ -204,7 +214,7 @@ class WebSocketIntegracaoTest {
 
     @Test
     void conexaoSemTokenERecusada() {
-        CompletableFuture<StompSession> conexao = conectar(null, new AtomicReference<>());
+        CompletableFuture<StompSession> conexao = conectar(null, new CompletableFuture<>());
 
         assertThatThrownBy(() -> conexao.get(ESPERA.toSeconds(), TimeUnit.SECONDS))
                 .isInstanceOf(ExecutionException.class);
@@ -217,7 +227,7 @@ class WebSocketIntegracaoTest {
         String expirado = TestTokens.token("ALUNO", 1L, TestTokens.SEGREDO, Instant.now().minus(Duration.ofHours(1)));
 
         for (String token : List.of(outroSegredo, expirado, "nao-e-um-jwt")) {
-            CompletableFuture<StompSession> conexao = conectar("Bearer " + token, new AtomicReference<>());
+            CompletableFuture<StompSession> conexao = conectar("Bearer " + token, new CompletableFuture<>());
 
             assertThatThrownBy(() -> conexao.get(ESPERA.toSeconds(), TimeUnit.SECONDS))
                     .isInstanceOf(ExecutionException.class);

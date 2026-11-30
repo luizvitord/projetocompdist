@@ -56,6 +56,7 @@ class AcessoDoAlunoTest {
 
     @DynamicPropertySource
     static void gatewayUrls(DynamicPropertyRegistry registry) {
+        registry.add("JWT_SECRET", () -> TestTokens.SECRET);
         String url = "http://localhost:" + upstream.getAddress().getPort();
         registry.add("gateway.escolar-url", () -> url);
         registry.add("gateway.administrativa-url", () -> url);

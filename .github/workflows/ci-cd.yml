@@ -1,0 +1,256 @@
+name: CI e entrega Kubernetes
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master, feat/aws-cicd]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  IMAGE_PREFIX: ghcr.io/luizvitord/projetocompdist
+
+jobs:
+  java:
+    name: Java / ${{ matrix.service }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api-gateway, usuarios-service, gestao-administrativa-service, gestao-escolar-service, notificacao-service]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: ${{ matrix.service }}/pom.xml
+      - name: Confirmar Docker para Testcontainers
+        run: docker info > /dev/null
+      - name: Preparar Maven Wrapper (download com tentativas limitadas)
+        working-directory: ${{ matrix.service }}
+        run: |
+          for attempt in 1 2 3; do
+            if sh ./mvnw --version; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
+      - name: Executar testes
+        working-directory: ${{ matrix.service }}
+        run: sh ./mvnw --batch-mode --no-transfer-progress clean test
+      - name: Exigir execução efetiva das suítes
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: python3 scripts/ci/verify_surefire.py "$SERVICE"
+      - name: Guardar relatórios Java
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: testes-${{ matrix.service }}
+          path: ${{ matrix.service }}/target/surefire-reports/
+          if-no-files-found: warn
+          retention-days: 7
+
+  frontend:
+    name: Frontend / testes, lint e build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - run: npm test -- --run --reporter=default --reporter=junit --outputFile=test-results.xml
+        working-directory: frontend
+      - run: npm run lint
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+      - name: Guardar relatório frontend
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: testes-frontend
+          path: frontend/test-results.xml
+          if-no-files-found: warn
+          retention-days: 7
+
+  configuration:
+    name: Contratos e manifests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Testar scripts de configuração e implantação
+        run: |
+          python3 -m unittest discover -s scripts/tests -v
+          python3 -m unittest discover -s infra/aws/tests -v
+          python3 -m unittest discover -s infra/azure/tests -v
+          pwsh -NoProfile -File scripts/tests/test_oferta_replica.ps1
+      - name: Validar Compose e renderizar Kubernetes com valores efêmeros
+        run: |
+          python3 scripts/configurar-env.py --output "$RUNNER_TEMP/config.env" --kubernetes-dir k8s/overlays/minikube/.secrets
+          python3 scripts/configurar-env.py --output "$RUNNER_TEMP/config.env" --kubernetes-dir k8s/overlays/aws/.secrets
+          docker compose --env-file "$RUNNER_TEMP/config.env" config --quiet
+          kubectl kustomize k8s/overlays/minikube > "$RUNNER_TEMP/minikube.yaml"
+          kubectl kustomize k8s/overlays/aws > "$RUNNER_TEMP/aws.yaml"
+      # Os manifests renderizados contêm Secrets efêmeros e não são publicados.
+
+  e2e:
+    name: E2E / Compose isolado
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      COMPOSE_PROJECT_NAME: distrischool-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      COMPOSE_PARALLEL_LIMIT: '2'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Preparar ambiente efêmero
+        run: |
+          docker info > /dev/null
+          pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+          python3 scripts/configurar-env.py --output .env
+          mkdir -p reports
+      - name: Construir e iniciar serviços
+        run: |
+          bash scripts/ci/retry-wrapper-download.sh docker compose build
+          docker compose up -d --wait --wait-timeout 300
+      - name: Executar todas as seções, inclusive resiliência e WebSocket
+        run: |
+          set -a
+          source .env
+          set +a
+          pwsh -NoProfile -Command '& ./scripts/e2e.ps1 -GrafanaSenha $env:GRAFANA_ADMIN_PASSWORD -ResultadoXml reports/e2e.xml'
+      - name: Recolher diagnóstico
+        if: always()
+        run: |
+          mkdir -p reports
+          docker compose ps -a > reports/containers.txt
+          docker compose logs --no-color > reports/compose.log 2>&1
+      - name: Guardar relatório E2E
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: testes-e2e
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Remover somente o ambiente efêmero deste job
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+
+  images:
+    name: Imagem / ${{ matrix.service }}
+    needs: [java, frontend, configuration, e2e]
+    if: >-
+      github.repository == 'luizvitord/projetocompdist' &&
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feat/aws-cicd')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [api-gateway, usuarios-service, gestao-administrativa-service, gestao-escolar-service, notificacao-service, frontend]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Autenticar no GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Construir e publicar imagem do commit
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: |
+          image="$IMAGE_PREFIX/$SERVICE:$GITHUB_SHA"
+          bash scripts/ci/retry-wrapper-download.sh docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" "$SERVICE"
+          docker push "$image"
+          export IMAGE_REF
+          IMAGE_REF=$(docker image inspect "$image" --format '{{index .RepoDigests 0}}')
+          mkdir -p digests
+          python3 - <<'PY'
+          import json, os, pathlib
+          service = os.environ['SERVICE']
+          record = {'service': service, 'image': os.environ['IMAGE_REF']}
+          pathlib.Path('digests', service + '.json').write_text(json.dumps(record) + '\n')
+          PY
+      - name: Guardar digest
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: digest-${{ matrix.service }}
+          path: digests/*.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Encerrar autenticação
+        if: always()
+        run: docker logout ghcr.io
+
+  release:
+    name: Publicar release aprovada
+    needs: [images]
+    if: >-
+      github.repository == 'luizvitord/projetocompdist' &&
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/feat/aws-cicd')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - name: Montar bundle e manifesto final
+        run: python3 scripts/ci/release.py --repository "$GITHUB_REPOSITORY" --commit "$GITHUB_SHA" --digests-dir digests --output-dir release
+      - name: Confirmar acesso anônimo às seis imagens
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, tempfile
+          with tempfile.TemporaryDirectory() as config:
+              env = dict(os.environ, DOCKER_CONFIG=config)
+              for image in json.load(open('release/release.json'))['images'].values():
+                  subprocess.run(['docker', 'manifest', 'inspect', image], env=env, check=True, stdout=subprocess.DEVNULL)
+          PY
+      - name: Publicar assets e somente então liberar a release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/ci/publish-release.sh

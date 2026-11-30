@@ -1,5 +1,6 @@
 package com.distrischool.notificacao;
 
+import com.distrischool.notificacao.seguranca.TestTokens;
 import com.distrischool.notificacao.common.RecursoNaoEncontradoException;
 import com.distrischool.notificacao.evento.KafkaTopics;
 import com.distrischool.notificacao.notificacao.Destinatario;
@@ -11,6 +12,8 @@ import com.distrischool.notificacao.temporeal.EntregadorTempoReal;
 import com.distrischool.notificacao.temporeal.NotificacaoCriadaMensagem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
@@ -48,6 +51,11 @@ import static org.mockito.Mockito.verify;
 @Import(TestChannelBinderConfiguration.class)
 @Testcontainers(disabledWithoutDocker = true)
 class NotificacaoPostgresTest {
+
+    @DynamicPropertySource
+    static void segredoDoTeste(DynamicPropertyRegistry registry) {
+        registry.add("JWT_SECRET", () -> TestTokens.SEGREDO);
+    }
 
     @Container
     @ServiceConnection

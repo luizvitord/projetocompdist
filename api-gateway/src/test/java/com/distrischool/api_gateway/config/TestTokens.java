@@ -12,10 +12,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 
-/** Signs tokens the same way usuarios-service does, using the gateway's default dev secret. */
+/** Assina tokens com um segredo efêmero, exclusivo desta execução dos testes. */
 final class TestTokens {
 
-    static final String SECRET = "distrischool-segredo-de-desenvolvimento-local";
+    static final String SECRET = java.util.UUID.randomUUID().toString() + java.util.UUID.randomUUID();
 
     private TestTokens() {
     }

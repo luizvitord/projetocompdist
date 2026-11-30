@@ -1,0 +1,22 @@
+[Unit]
+Description=Reconciliar release publicada do DistriSchool
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=distrischool
+Group=distrischool
+EnvironmentFile=/etc/distrischool/deploy.env
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/distrischool/deploy.py
+WorkingDirectory=/var/lib/distrischool
+StateDirectory=distrischool
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=3600
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/distrischool

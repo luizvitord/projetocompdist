@@ -143,7 +143,7 @@ function Connect-Usuario($Usuario) {
 }
 
 # ---------------------------------------------------------------------------------------------
-# Replica do gestao-escolar-service (vista pela API dele, nunca pelo banco)
+# Replica do gestao-escolar-service (API com barreira do evento aplicado)
 # ---------------------------------------------------------------------------------------------
 
 # Disciplina como o gestao-escolar-service a ve para um aluno: o boletim lista as disciplinas
@@ -155,10 +155,28 @@ function Get-DisciplinaNoBoletim($AlunoId, $DisciplinaId, [int]$Ano = 0) {
     return (@($r.Json.disciplinas) | Where-Object { [string]$_.disciplinaId -eq [string]$DisciplinaId } | Select-Object -First 1)
 }
 
-# A oferta chega ao gestao-escolar-service pelo schedule.updated (Kafka); ate la, chamadas e
-# avaliacoes respondem 409
+# A matricula pode preencher a replica pelo fallback HTTP antes de o Kafka entregar os eventos.
+# Ver a disciplina no boletim ainda nao prova convergencia: o CRIADA antigo pode remove-la por
+# instantes. Primeiro exige o ultimo schedule.updated confirmado da turma; depois confere a API.
 function Wait-OfertaNoEscolar($AlunoId, $DisciplinaId, [string]$Descricao = 'Oferta da disciplina replicada no gestao-escolar-service') {
-    $espera = Wait-Ate -PrazoSeg 20 -Condicao { Get-DisciplinaNoBoletim $AlunoId $DisciplinaId }
+    $boletim = Invoke-Api -Metodo GET -Caminho ('/api/alunos/' + $AlunoId + '/boletim?anoLetivo=' + (Get-AnoLetivo))
+    Assert-Preparacao $boletim 200 'GET /api/alunos/{id}/boletim para sincronizar a oferta'
+    $matriculaAtual = @($boletim.Json.matriculas) | Select-Object -Last 1
+    [long]$turmaId = $matriculaAtual.turmaId
+    if ($turmaId -le 0) { throw 'Boletim sem turma atual para sincronizar a oferta.' }
+
+    $sqlOrigem = "SELECT payload->>'occurredAt' FROM outbox_evento WHERE topico = 'schedule.updated' AND chave = '" + $turmaId + "' ORDER BY id DESC LIMIT 1"
+    $marco = Invoke-PsqlAdministrativa $sqlOrigem
+    if ($marco -notmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$') {
+        throw 'Evento schedule.updated da turma ausente ou sem occurredAt UTC valido.'
+    }
+    # O consumidor trunca Instant para micros; fazer o mesmo ANTES do cast PostgreSQL, que arredonda.
+    $marco = $marco -replace '(\.\d{6})\d+', '$1'
+    $sqlReplica = 'SELECT count(*) FROM turma_replica WHERE id = ' + $turmaId + " AND ultimo_evento_em >= TIMESTAMPTZ '" + $marco + "'"
+    $espera = Wait-Ate -PrazoSeg 20 -Condicao {
+        if ((Invoke-PsqlEscolar $sqlReplica) -ne '1') { return $false }
+        return (Get-DisciplinaNoBoletim $AlunoId $DisciplinaId)
+    }
     Assert-Condicao $Descricao $espera.Ok $espera.Detalhe
 }
 

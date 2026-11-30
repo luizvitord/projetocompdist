@@ -24,7 +24,8 @@ k8s/
 │       ├── prometheus/          # Deployment + Service + RBAC; prometheus.yml e alertas.yml
 │       └── grafana/             # Deployment + Service; datasource e dashboards (também usados pelo Compose)
 └── overlays/
-    └── minikube/                # desenvolvimento local: imagens locais + Secrets de dev
+    ├── minikube/                # desenvolvimento local: imagens locais + Secrets do .env
+    └── aws/                     # K3s em Azure/AWS: digests GHCR + frontend/Traefik + Secrets privados
 ```
 
 Novos serviços (relatórios...) entram como novas pastas em
@@ -52,7 +53,25 @@ Novos serviços (relatórios...) entram como novas pastas em
 - [minikube](https://minikube.sigs.k8s.io/docs/start/)
 - `kubectl`
 
+## Ambientes Azure e AWS
+
+O overlay `aws` é compartilhado pelos dois ambientes K3s. O nome é mantido para preservar
+os bundles de releases existentes; não contém dependências de APIs AWS. Usa duas réplicas
+iniciais por serviço Java e do frontend, quatro PostgreSQL e Kafka em `local-path`, com volumes
+presos ao nó `distrischool.io/node=server` e segundo nó `distrischool.io/node=worker`.
+
+Na Azure, Caddy termina HTTPS no host e encaminha ao Traefik pelo NodePort 30880. Na AWS,
+CloudFront encaminha HTTP ao Traefik na porta 80. Ambos chegam ao nginx do frontend para
+portal, `/api` e `/ws`. A infraestrutura configura esses pontos de entrada; o reconciliador
+aplica o mesmo overlay com os digests e a URL pública da release.
+
+Veja [Azure](../docs/AZURE.md), [AWS](../docs/AWS.md) e o
+[protocolo de implantação](../docs/DEPLOY-APP.md); não aplique seus digests placeholder diretamente.
+K3s nas VMs Azure não é AKS. O deploy Azure real ainda depende da validação da conta e do ambiente.
+
 ## Subindo no minikube
+
+Prepare primeiro o `.env` e os Secrets com `python3 scripts/configurar-env.py --kubernetes-dir k8s/overlays/minikube/.secrets` (no Windows: `./scripts/configurar-env.ps1 -KubernetesDir k8s/overlays/minikube/.secrets`). Preserve as senhas de volumes existentes, conforme [AMBIENTE.md](../docs/AMBIENTE.md).
 
 Os comandos abaixo valem para PowerShell e para bash, e devem ser executados na raiz do repositório.
 
@@ -178,7 +197,7 @@ kubectl port-forward -n distrischool svc/grafana 3001:3000
 
 - Prometheus: `http://localhost:9090/targets` (um alvo por pod pronto, todos `UP`) e
   `http://localhost:9090/alerts`
-- Grafana: `http://localhost:3001`, usuário `admin` e senha `distrischool` (Secret `grafana-admin`
+- Grafana: `http://localhost:3001`, usuário `admin` e senha `GRAFANA_ADMIN_PASSWORD` do `.env` (Secret `grafana-admin`
   do overlay). O dashboard **DistriSchool — Visão geral** abre na página inicial.
 
 Como funciona:
@@ -323,4 +342,4 @@ para remover o cluster inteiro.
 - O Prometheus é uma réplica só, com os dados num `emptyDir` e retenção de 6 horas, e não há
   Alertmanager: os alertas só aparecem no próprio Prometheus. Em produção, o caminho seria o
   kube-prometheus-stack (Prometheus Operator) com armazenamento persistente e Alertmanager.
-- As credenciais do overlay `minikube` são apenas para desenvolvimento.
+- As credenciais do overlay `minikube` vêm do `.env` privado, convertido em arquivos ignorados de SecretGenerator.

@@ -29,6 +29,7 @@ class ServicoForaDoArGatewayTest {
 
     @DynamicPropertySource
     static void gatewayUrls(DynamicPropertyRegistry registry) {
+        registry.add("JWT_SECRET", () -> TestTokens.SECRET);
         String closed = "http://localhost:" + closedPort();
         registry.add("gateway.escolar-url", () -> closed);
         registry.add("gateway.administrativa-url", () -> closed);

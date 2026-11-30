@@ -9,3 +9,8 @@ k8s
 docker-compose.yml
 mvnw
 mvnw.cmd
+.env
+.env.*
+.secrets
+*.kubeconfig
+kubeconfig.yaml

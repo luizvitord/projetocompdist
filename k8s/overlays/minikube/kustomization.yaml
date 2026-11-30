@@ -55,42 +55,30 @@ patches:
         path: /spec/template/spec/containers/0/imagePullPolicy
         value: Never
 
-# Credenciais apenas de desenvolvimento. Em producao (EKS/AKS) o Secret
-# deve vir de um cofre (AWS Secrets Manager / Azure Key Vault), nunca do repositorio.
+# Preparar antes: scripts/configurar-env.ps1 -KubernetesDir k8s/overlays/minikube/.secrets
+# Os arquivos privados sao ignorados pelo Git; nao imprima o manifesto renderizado em logs.
 secretGenerator:
   - name: postgres-administrativa-credentials
     namespace: distrischool
-    literals:
-      - POSTGRES_DB=gestao_administrativa
-      - POSTGRES_USER=gestao_administrativa
-      - POSTGRES_PASSWORD=gestao_administrativa
+    envs:
+      - .secrets/postgres-administrativa.env
   - name: postgres-escolar-credentials
     namespace: distrischool
-    literals:
-      - POSTGRES_DB=gestao_escolar
-      - POSTGRES_USER=gestao_escolar
-      - POSTGRES_PASSWORD=gestao_escolar
+    envs:
+      - .secrets/postgres-escolar.env
   - name: postgres-usuarios-credentials
     namespace: distrischool
-    literals:
-      - POSTGRES_DB=usuarios
-      - POSTGRES_USER=usuarios
-      - POSTGRES_PASSWORD=usuarios
+    envs:
+      - .secrets/postgres-usuarios.env
   - name: postgres-notificacao-credentials
     namespace: distrischool
-    literals:
-      - POSTGRES_DB=notificacao
-      - POSTGRES_USER=notificacao
-      - POSTGRES_PASSWORD=notificacao
-  # Segredo do JWT (HS256, minimo de 32 bytes), compartilhado por usuarios-service, api-gateway e
-  # notificacao-service
+    envs:
+      - .secrets/postgres-notificacao.env
   - name: jwt-secret
     namespace: distrischool
-    literals:
-      - JWT_SECRET=distrischool-segredo-de-desenvolvimento-minikube
-  # Administrador do Grafana (acesso por port-forward)
+    envs:
+      - .secrets/jwt.env
   - name: grafana-admin
     namespace: distrischool
-    literals:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=distrischool
+    envs:
+      - .secrets/grafana.env

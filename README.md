@@ -109,7 +109,7 @@ idempotentes.
 
 ## Executar localmente
 
-**Pré-requisitos:** Docker Desktop e Git. O Compose sobe cerca de 15 containers; se o Docker responder
+**Pré-requisitos:** Docker Desktop, Git e Python 3 (geração do `.env` privado). O Compose sobe cerca de 15 containers; se o Docker responder
 com erro 500 durante o build, aumente a memória disponível para ele. Para desenvolver o frontend fora do
 container, também é preciso o Node.js 22. Os scripts de
 teste rodam no Windows PowerShell 5.1 ou no PowerShell 7.
@@ -117,6 +117,7 @@ teste rodam no Windows PowerShell 5.1 ou no PowerShell 7.
 ```powershell
 git clone https://github.com/luizvitord/projetocompdist.git
 cd projetocompdist
+./scripts/configurar-env.ps1
 docker compose up -d --build
 docker compose ps        # espere todos ficarem "healthy"
 ```
@@ -340,7 +341,7 @@ Grafana mostra o estado no painel de circuit breakers.
 
 ## Monitoramento
 
-O Compose também sobe o Prometheus em `http://localhost:9090` (alvos em `/targets`, alertas em `/alerts`) e o Grafana em `http://localhost:3001` (`admin` / `distrischool`), já com o dashboard **DistriSchool — Visão geral**: throughput, latência p50/p95/p99, erros, réplicas, JVM, HikariCP, circuit breakers, outbox, lag do Kafka e notificações. Nada é configurado à mão: datasource, dashboard e alertas vêm de arquivos. Painéis, alertas e cálculo dos percentis em [docs/MONITORAMENTO.md](docs/MONITORAMENTO.md).
+O Compose também sobe o Prometheus em `http://localhost:9090` (alvos em `/targets`, alertas em `/alerts`) e o Grafana em `http://localhost:3001` (usuário `admin`, senha `GRAFANA_ADMIN_PASSWORD` do `.env`), já com o dashboard **DistriSchool — Visão geral**: throughput, latência p50/p95/p99, erros, réplicas, JVM, HikariCP, circuit breakers, outbox, lag do Kafka e notificações. Nada é configurado à mão: datasource, dashboard e alertas vêm de arquivos. Painéis, alertas e cálculo dos percentis em [docs/MONITORAMENTO.md](docs/MONITORAMENTO.md).
 
 ## Testes
 
@@ -361,7 +362,7 @@ estão em [load-tests/README.md](load-tests/README.md). As execuções registrad
 
 ## Kubernetes
 
-Use `kubectl apply -k k8s/overlays/minikube`. O Ingress expõe o API Gateway para `/api`, `/administrativa`, `/escolar`, `/usuarios` e `/notificacao`; os serviços de negócio permanecem internos. A única exceção é o WebSocket das notificações (`/ws`), que vai direto para o `notificacao-service` porque o gateway não faz proxy de WebSocket ([detalhes](docs/AUTENTICACAO.md)). O Prometheus e o Grafana também sobem no cluster e são acessados por port-forward (`kubectl port-forward -n distrischool svc/prometheus 9090` e `svc/grafana 3001:3000`). Imagens, recursos, port-forwards e o roteiro de demonstração estão no [k8s/README.md](k8s/README.md).
+Prepare os Secrets com `./scripts/configurar-env.ps1 -KubernetesDir k8s/overlays/minikube/.secrets` e use `kubectl apply -k k8s/overlays/minikube`. O Ingress expõe o API Gateway para `/api`, `/administrativa`, `/escolar`, `/usuarios` e `/notificacao`; os serviços de negócio permanecem internos. A única exceção é o WebSocket das notificações (`/ws`), que vai direto para o `notificacao-service` porque o gateway não faz proxy de WebSocket ([detalhes](docs/AUTENTICACAO.md)). O Prometheus e o Grafana também sobem no cluster e são acessados por port-forward (`kubectl port-forward -n distrischool svc/prometheus 9090` e `svc/grafana 3001:3000`). Imagens, recursos, port-forwards e o roteiro de demonstração estão no [k8s/README.md](k8s/README.md).
 
 ## Estrutura do repositório
 
@@ -415,3 +416,21 @@ ProblemDetail) e `event/` (outbox e Kafka).
 - Luiz Vitor Dantas Freitas ([@luizvitord](https://github.com/luizvitord))
 - Janylson Filho ([@JanylsonFilho](https://github.com/JanylsonFilho))
 - [@gbrlevi](https://github.com/gbrlevi)
+
+## Azure, AWS e CI/CD
+
+A implantação de demonstração foi preparada para duas VMs Azure com K3s e HTTPS via Caddy.
+A alternativa AWS usa EC2/K3s e CloudFront; seu provisionamento ficou bloqueado pela verificação
+da conta. A integração Azure ainda precisa de provisionamento e validação reais: código e CI
+aprovados não comprovam um ambiente público funcionando.
+
+GitHub Actions testa os cinco serviços Java, frontend, infraestrutura, manifests e E2E isolado
+antes de publicar seis imagens e uma release. Com o timer habilitado, o cluster consulta releases
+estáveis publicadas após merge na master. A branch `feat/aws-cicd` publica apenas prévias,
+instaladas explicitamente; este fluxo não faz merge.
+
+- [Variáveis de ambiente e dados existentes](docs/AMBIENTE.md)
+- [Criar a conta gratuita e operar a Azure](docs/AZURE.md)
+- [Provisionar, parar e remover a AWS](docs/AWS.md)
+- [Pipeline e primeira publicação dos pacotes GHCR](docs/CI-CD.md)
+- [Reconciliação, diagnóstico e rollback](docs/DEPLOY-APP.md)

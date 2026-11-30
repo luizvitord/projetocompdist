@@ -21,7 +21,7 @@ services:
     environment:
       POSTGRES_DB: gestao_administrativa
       POSTGRES_USER: gestao_administrativa
-      POSTGRES_PASSWORD: gestao_administrativa
+      POSTGRES_PASSWORD: ${POSTGRES_ADMINISTRATIVA_PASSWORD:?Defina POSTGRES_ADMINISTRATIVA_PASSWORD no .env}
     ports:
       - "15432:5432"
     volumes:
@@ -35,7 +35,7 @@ services:
     environment:
       POSTGRES_DB: gestao_escolar
       POSTGRES_USER: gestao_escolar
-      POSTGRES_PASSWORD: gestao_escolar
+      POSTGRES_PASSWORD: ${POSTGRES_ESCOLAR_PASSWORD:?Defina POSTGRES_ESCOLAR_PASSWORD no .env}
     ports:
       - "15433:5432"
     volumes:
@@ -49,7 +49,7 @@ services:
     environment:
       POSTGRES_DB: usuarios
       POSTGRES_USER: usuarios
-      POSTGRES_PASSWORD: usuarios
+      POSTGRES_PASSWORD: ${POSTGRES_USUARIOS_PASSWORD:?Defina POSTGRES_USUARIOS_PASSWORD no .env}
     ports:
       - "15434:5432"
     volumes:
@@ -63,7 +63,7 @@ services:
     environment:
       POSTGRES_DB: notificacao
       POSTGRES_USER: notificacao
-      POSTGRES_PASSWORD: notificacao
+      POSTGRES_PASSWORD: ${POSTGRES_NOTIFICACAO_PASSWORD:?Defina POSTGRES_NOTIFICACAO_PASSWORD no .env}
     ports:
       - "15435:5432"
     volumes:
@@ -109,7 +109,7 @@ services:
       NOTIFICACAO_URL: http://notificacao-service:8084
       FRONTEND_ORIGIN: http://localhost:5173
       # Mesmo segredo do usuarios-service: o gateway valida os tokens que ele assina
-      JWT_SECRET: distrischool-segredo-de-desenvolvimento-local
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no .env}
     ports: ["8080:8080"]
     healthcheck:
       <<: *spring-healthcheck
@@ -128,8 +128,8 @@ services:
     environment:
       DB_URL: jdbc:postgresql://postgres-usuarios:5432/usuarios
       DB_USERNAME: usuarios
-      DB_PASSWORD: usuarios
-      JWT_SECRET: distrischool-segredo-de-desenvolvimento-local
+      DB_PASSWORD: ${POSTGRES_USUARIOS_PASSWORD:?Defina POSTGRES_USUARIOS_PASSWORD no .env}
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no .env}
       # Outbox do evento password.reset.requested (o pedido funciona mesmo com o Kafka fora do ar)
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       # Endereco do portal no link de redefinicao de senha enviado por e-mail
@@ -147,7 +147,7 @@ services:
     environment:
       DB_URL: jdbc:postgresql://postgres-administrativa:5432/gestao_administrativa
       DB_USERNAME: gestao_administrativa
-      DB_PASSWORD: gestao_administrativa
+      DB_PASSWORD: ${POSTGRES_ADMINISTRATIVA_PASSWORD:?Defina POSTGRES_ADMINISTRATIVA_PASSWORD no .env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     healthcheck:
       <<: *spring-healthcheck
@@ -162,7 +162,7 @@ services:
     environment:
       DB_URL: jdbc:postgresql://postgres-escolar:5432/gestao_escolar
       DB_USERNAME: gestao_escolar
-      DB_PASSWORD: gestao_escolar
+      DB_PASSWORD: ${POSTGRES_ESCOLAR_PASSWORD:?Defina POSTGRES_ESCOLAR_PASSWORD no .env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       ADMINISTRATIVA_URL: http://gestao-administrativa-service:8081
     healthcheck:
@@ -184,10 +184,10 @@ services:
     environment:
       DB_URL: jdbc:postgresql://postgres-notificacao:5432/notificacao
       DB_USERNAME: notificacao
-      DB_PASSWORD: notificacao
+      DB_PASSWORD: ${POSTGRES_NOTIFICACAO_PASSWORD:?Defina POSTGRES_NOTIFICACAO_PASSWORD no .env}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       # Mesmo segredo do usuarios-service: este servico tambem valida o token (API REST e WebSocket)
-      JWT_SECRET: distrischool-segredo-de-desenvolvimento-local
+      JWT_SECRET: ${JWT_SECRET:?Defina JWT_SECRET no .env}
       # Versao da sessao do usuario (token revogado), conferida no CONNECT do WebSocket
       USUARIOS_URL: http://usuarios-service:8083
       # E-mail de redefinicao de senha pelo Mailpit (SMTP sem autenticacao)
@@ -258,9 +258,9 @@ services:
     # 3001 no host: a 3000 fica livre
     ports: ["3001:3000"]
     environment:
-      # Credenciais so de desenvolvimento
+      # Credenciais privadas lidas do .env
       GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: distrischool
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Defina GRAFANA_ADMIN_PASSWORD no .env}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
