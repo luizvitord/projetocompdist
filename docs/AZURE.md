@@ -1,0 +1,165 @@
+# Demonstração na Azure
+
+Esta alternativa usa duas VMs Ubuntu 24.04 x64 com K3s, preservando os cinco serviços Java,
+frontend, quatro PostgreSQL, Kafka, WebSocket e monitoramento. O candidato inicial é
+`Standard_D2s_v5` (2 vCPU/8 GiB por VM) em `eastus2`; disponibilidade e quotas dependem da
+assinatura. K3s em VMs não é AKS nem representa adoção de Terraform/Ansible.
+
+**Estado:** integração preparada para validação. Este guia não comprova recursos Azure criados
+nem URL pública funcionando. A branch `feat/aws-cicd` continua separada da master; prévias
+publicadas pelo CI precisam ser instaladas explicitamente.
+
+## Conta e créditos
+
+Crie uma conta pelo [Azure gratuito](https://azure.microsoft.com/free/) e escolha **Free Trial**.
+Para clientes elegíveis, a oferta inclui US$ 200 por 30 dias. Confirme no portal a assinatura,
+o crédito restante e a data de expiração. Mantenha o **spending limit ligado**: não faça upgrade
+para pagamento conforme uso nem remova o limite para executar esta demonstração. Ao acabar o
+crédito ou o prazo, os serviços são desativados. Recursos da demo consomem os créditos; não
+confundir esse consumo com as pequenas VMs incluídas na franquia gratuita de 12 meses.
+[Oferta](https://learn.microsoft.com/azure/cost-management-billing/manage/create-free-services),
+[limite de gastos](https://learn.microsoft.com/azure/cost-management-billing/manage/spending-limit).
+
+O gerenciador exige subscription e tenant explícitos e recusa criação/início/instalação em
+assinatura divergente, desativada, fora de Free Trial ou sem spending limit ligado. Consulte
+quota regional, quota da família e restrições do SKU antes de provisionar. Quota disponível
+não garante capacidade de alocação. Se a região/SKU estiver indisponível, escolha outra combinação
+permitida que preserve a capacidade planejada; não reduza automaticamente réplicas ou memória.
+[Quotas de VMs](https://learn.microsoft.com/azure/virtual-machines/quotas).
+
+## Preparar a máquina e autenticar
+
+Execute da raiz do repositório. São necessários Python 3, Azure CLI e `ssh-keygen`.
+A CLI oficial suporta Ubuntu 24.04 e Windows; use o executável instalado ou informe seu caminho
+em `--az-cli`.
+[Instalação da CLI](https://learn.microsoft.com/cli/azure/install-azure-cli).
+
+Exemplo Bash; substitua os dois UUIDs e, se necessário, o caminho da CLI:
+
+```sh
+export AZURE_CONFIG_DIR="$PWD/.azure-state/cli"
+AZURE_CLI=az
+SUBSCRIPTION=00000000-0000-0000-0000-000000000000
+TENANT=00000000-0000-0000-0000-000000000000
+"$AZURE_CLI" login --tenant "$TENANT" --use-device-code
+"$AZURE_CLI" account show --subscription "$SUBSCRIPTION" --output table
+
+args=(--subscription "$SUBSCRIPTION" --tenant "$TENANT"
+      --config-dir "$AZURE_CONFIG_DIR" --az-cli "$AZURE_CLI"
+      --location eastus2 --vm-size Standard_D2s_v5 --group distrischool-demo
+      --env-file .env.azure)
+python3 infra/azure/manage.py check "${args[@]}"
+```
+
+`AZURE_CONFIG_DIR` isola a configuração e autenticação desta demo. O padrão do gerenciador é
+`.azure-state/cli`; mantenha login e gerenciador no mesmo diretório. Não compartilhe essa pasta.
+No Windows, o wrapper usa Python disponível como `python`. O mesmo fluxo em PowerShell começa com:
+
+```powershell
+$env:AZURE_CONFIG_DIR = Join-Path $PWD '.azure-state/cli'
+$subscription = '00000000-0000-0000-0000-000000000000'
+$tenant = '00000000-0000-0000-0000-000000000000'
+az login --tenant $tenant --use-device-code
+$opcoes = @{ Subscription=$subscription; Tenant=$tenant; ConfigDir=$env:AZURE_CONFIG_DIR }
+./infra/azure/gerenciar.ps1 -Acao check @opcoes
+```
+
+O wrapper aceita `-AzCli`, `-Regiao`, `-VmSize`, `-Grupo` e `-EnvFile` equivalentes aos argumentos
+Python. Use `-Acao provision`, depois `-Acao install -ReleaseTag deploy-<SHA completo>`; para
+excluir, use `-Acao delete -ConfirmarExclusao`, sempre com `@opcoes`.
+[Configuração isolada](https://learn.microsoft.com/cli/azure/azure-cli-configuration).
+
+Gere o arquivo privado antes da instalação:
+
+```sh
+python3 scripts/configurar-env.py --output .env.azure
+```
+
+`.env.azure` é o padrão de `--env-file` e contém as seis variáveis de aplicação. Preserve as
+credenciais de volumes já existentes; veja [AMBIENTE](AMBIENTE.md). O token K3s, chave SSH e estado
+local ficam em `.azure-state/`, ignorado pelo Git. Não copie esses arquivos para o GitHub.
+
+## Criar e instalar
+
+O resource group deve ser exclusivo da demo. O template ARM cria rede, duas VMs com discos de
+SO Standard SSD persistentes de 64 GiB e IPs públicos Standard para saída explícita. A imagem
+Ubuntu é fixada por versão no estado. Somente 80/443 do servidor recebem conexões públicas;
+a administração usa Azure Managed Run Command. O worker não recebe conexões novas da internet.
+
+```sh
+# Somente infraestrutura ARM; ainda não instala K3s nem a aplicação.
+python3 infra/azure/manage.py provision "${args[@]}"
+
+# Instala server, worker e a release explícita já aprovada pelo CI.
+python3 infra/azure/manage.py install "${args[@]}" \
+  --release-tag deploy-0123456789abcdef0123456789abcdef01234567
+python3 infra/azure/manage.py status "${args[@]}"
+```
+
+Substitua a tag pelo SHA completo de uma release existente com `release.json` e `deploy.tar.gz`.
+A tag acima é ilustrativa. `install` usa K3s `v1.35.10+k3s1` e Caddy `v2.11.9`.
+O token e `.env` são enviados por `protectedParameters` do Managed Run Command; não vão em
+customData, bundle, logs ou argumentos literais. Reinstalações preservam os segredos existentes
+e recusam valores diferentes. Execução de Run Command só conta como sucesso com
+`executionState=Succeeded` e `exitCode=0`.
+[Run Command](https://learn.microsoft.com/azure/virtual-machines/linux/run-command-managed).
+
+## HTTPS, dados e entrega contínua
+
+O hostname retornado em `dnsSettings.fqdn` da Public IP dispensa compra de domínio. Caddy obtém
+e renova o certificado ACME; isso exige DNS resolvendo para o servidor e acesso público às portas
+80/443. A emissão precisa ser confirmada no ambiente real. Caddy encaminha ao IP privado do
+servidor na porta 30880, do Traefik configurado como NodePort, com ServiceLB desativado.
+Portal, `/api` e `/ws` permanecem na mesma origem HTTPS. A URL pública também configura CORS e
+links de recuperação de senha.
+[DNS da Public IP](https://learn.microsoft.com/azure/virtual-network/ip-services/public-ip-addresses),
+[HTTPS do Caddy](https://caddyserver.com/docs/automatic-https).
+
+O overlay `k8s/overlays/aws` e os arquivos compartilhados de deploy/bootstrap em `infra/aws/`
+continuam com esses nomes para aceitar bundles já publicados. Eles preservam duas réplicas
+iniciais por serviço Java e frontend. PostgreSQL e Kafka usam `local-path` no nó
+`distrischool.io/node=server`; o outro nó recebe `distrischool.io/node=worker`. Os dados sobrevivem
+a deploys e à desalocação das VMs, mas não à exclusão dos discos. Isso não dá alta disponibilidade
+aos bancos, ao Kafka ou ao plano de controle.
+
+A instalação habilita o timer, que consulta releases estáveis a cada cinco minutos.
+Prévias da branch exigem `--release-tag` e não são promovidas automaticamente. Enquanto só houver
+prévias, a consulta `latest` pode retornar 404; essa falha não desfaz a instalação explícita.
+A atualização automática depende de uma release estável publicada pelo fluxo da master.
+A publicação do CI não inclui credenciais Azure. Veja [CI/CD](CI-CD.md) e [deploy, smoke e rollback](DEPLOY-APP.md).
+
+## Operar e encerrar
+
+Reutilize os mesmos argumentos de assinatura, diretório, grupo e localização:
+
+```sh
+python3 infra/azure/manage.py status "${args[@]}"
+python3 infra/azure/manage.py stop "${args[@]}"
+python3 infra/azure/manage.py start "${args[@]}"
+# Destrutivo: remove o grupo da demo, discos e dados.
+python3 infra/azure/manage.py delete "${args[@]}" --confirm-delete
+```
+
+`stop` desaloca as VMs; discos e IPs permanecem e continuam consumindo créditos. `start` volta
+a ligar os recursos existentes, sem substituir a instalação por uma nova release. `delete`
+exige confirmação e a marca de propriedade da demo no resource group. Nunca use um grupo
+compartilhado ou corporativo. Preserve o estado local até concluir a operação e conferir o portal.
+
+## Verificação e diagnóstico
+
+Os testes locais não fazem chamadas de criação na Azure:
+
+```sh
+python3 -m unittest discover -s infra/azure/tests -v
+python3 -m unittest discover -s infra/aws/tests -v
+```
+
+Após a instalação real, confirme dois nós Ready, rollouts concluídos, certificado HTTPS válido,
+login e WebSocket autenticado; valide também uma notificação originada em evento Kafka. O smoke
+do reconciliador cobre HTML/login/STOMP, mas não substitui essa verificação do fluxo Kafka.
+Não rode o E2E completo contra o ambiente público: ele cria dados e interrompe serviços.
+
+Se `check` recusar a conta, confira UUIDs, tenant, oferta e spending limit. Se a alocação falhar,
+confira quotas e restrições/capacidade da região. Para falha de HTTPS, confira FQDN, DNS e portas
+80/443, além da execução do Caddy. Uma operação ARM concluída não comprova sucesso de K3s, da
+aplicação ou do Run Command; confira os respectivos resultados antes de anunciar a URL.

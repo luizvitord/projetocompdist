@@ -46,6 +46,7 @@ scripts/e2e-resultado.xml
 !.env.example
 .secrets/
 .aws-state/
+.azure-state/
 *.kubeconfig
 kubeconfig.yaml
 __pycache__/

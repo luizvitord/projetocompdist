@@ -1,0 +1,360 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "DistriSchool: dois nos K3s em VMs persistentes; bootstrap via Managed Run Command."
+  },
+  "parameters": {
+    "vmSize": {
+      "type": "string",
+      "defaultValue": "Standard_D2s_v5",
+      "metadata": {
+        "description": "SKU validado previamente quanto a quota e disponibilidade."
+      }
+    },
+    "imageVersion": {
+      "type": "string",
+      "minLength": 1,
+      "metadata": {
+        "description": "Versao exata Canonical ubuntu-24_04-lts/server x64; nunca latest."
+      }
+    },
+    "adminPublicKey": {
+      "type": "string",
+      "minLength": 32,
+      "metadata": {
+        "description": "Somente a chave SSH publica. A rede nao expoe SSH."
+      }
+    },
+    "dnsLabel": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 63,
+      "metadata": {
+        "description": "Rotulo DNS exclusivo para o IP publico do server."
+      }
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Network/networkSecurityGroups",
+      "apiVersion": "2024-05-01",
+      "name": "distrischool-nsg",
+      "location": "[resourceGroup().location]",
+      "tags": {
+        "Project": "distrischool-demo"
+      },
+      "properties": {
+        "securityRules": [
+          {
+            "name": "PublicWebServer",
+            "properties": {
+              "priority": 100,
+              "direction": "Inbound",
+              "access": "Allow",
+              "protocol": "Tcp",
+              "sourcePortRange": "*",
+              "destinationPortRanges": [
+                "80",
+                "443"
+              ],
+              "sourceAddressPrefix": "Internet",
+              "destinationAddressPrefix": "10.70.1.4"
+            }
+          },
+          {
+            "name": "ClusterVirtualNetwork",
+            "properties": {
+              "priority": 110,
+              "direction": "Inbound",
+              "access": "Allow",
+              "protocol": "*",
+              "sourcePortRange": "*",
+              "destinationPortRange": "*",
+              "sourceAddressPrefix": "VirtualNetwork",
+              "destinationAddressPrefix": "VirtualNetwork"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2024-05-01",
+      "name": "distrischool-vnet",
+      "location": "[resourceGroup().location]",
+      "tags": {
+        "Project": "distrischool-demo"
+      },
+      "properties": {
+        "addressSpace": {
+          "addressPrefixes": [
+            "10.70.0.0/16"
+          ]
+        },
+        "subnets": [
+          {
+            "name": "cluster",
+            "properties": {
+              "addressPrefix": "10.70.1.0/24",
+              "defaultOutboundAccess": false,
+              "networkSecurityGroup": {
+                "id": "[resourceId('Microsoft.Network/networkSecurityGroups', 'distrischool-nsg')]"
+              }
+            }
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/networkSecurityGroups', 'distrischool-nsg')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Network/publicIPAddresses",
+      "apiVersion": "2024-05-01",
+      "name": "distrischool-server-ip",
+      "location": "[resourceGroup().location]",
+      "tags": {
+        "Project": "distrischool-demo"
+      },
+      "properties": {
+        "publicIPAllocationMethod": "Static",
+        "publicIPAddressVersion": "IPv4",
+        "dnsSettings": {
+          "domainNameLabel": "[parameters('dnsLabel')]"
+        }
+      },
+      "sku": {
+        "name": "Standard",
+        "tier": "Regional"
+      }
+    },
+    {
+      "type": "Microsoft.Network/networkInterfaces",
+      "apiVersion": "2024-05-01",
+      "name": "distrischool-server-nic",
+      "location": "[resourceGroup().location]",
+      "tags": {
+        "Project": "distrischool-demo"
+      },
+      "properties": {
+        "ipConfigurations": [
+          {
+            "name": "primary",
+            "properties": {
+              "primary": true,
+              "privateIPAllocationMethod": "Static",
+              "privateIPAddress": "10.70.1.4",
+              "privateIPAddressVersion": "IPv4",
+              "subnet": {
+                "id": "[resourceId('Microsoft.Network/virtualNetworks/subnets', 'distrischool-vnet', 'cluster')]"
+              },
+              "publicIPAddress": {
+                "id": "[resourceId('Microsoft.Network/publicIPAddresses', 'distrischool-server-ip')]"
+              }
+            }
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/virtualNetworks', 'distrischool-vnet')]",
+        "[resourceId('Microsoft.Network/publicIPAddresses', 'distrischool-server-ip')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Compute/virtualMachines",
+      "apiVersion": "2024-07-01",
+      "name": "distrischool-server",
+      "location": "[resourceGroup().location]",
+      "tags": {
+        "Project": "distrischool-demo"
+      },
+      "properties": {
+        "hardwareProfile": {
+          "vmSize": "[parameters('vmSize')]"
+        },
+        "storageProfile": {
+          "imageReference": {
+            "publisher": "Canonical",
+            "offer": "ubuntu-24_04-lts",
+            "sku": "server",
+            "version": "[parameters('imageVersion')]"
+          },
+          "osDisk": {
+            "name": "distrischool-server-os",
+            "createOption": "FromImage",
+            "diskSizeGB": 64,
+            "caching": "ReadWrite",
+            "deleteOption": "Delete",
+            "managedDisk": {
+              "storageAccountType": "StandardSSD_LRS"
+            }
+          }
+        },
+        "osProfile": {
+          "computerName": "distrischool-server",
+          "adminUsername": "distrischooladmin",
+          "linuxConfiguration": {
+            "disablePasswordAuthentication": true,
+            "provisionVMAgent": true,
+            "ssh": {
+              "publicKeys": [
+                {
+                  "path": "/home/distrischooladmin/.ssh/authorized_keys",
+                  "keyData": "[parameters('adminPublicKey')]"
+                }
+              ]
+            }
+          }
+        },
+        "networkProfile": {
+          "networkInterfaces": [
+            {
+              "id": "[resourceId('Microsoft.Network/networkInterfaces', 'distrischool-server-nic')]",
+              "properties": {
+                "primary": true,
+                "deleteOption": "Delete"
+              }
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/networkInterfaces', 'distrischool-server-nic')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Network/publicIPAddresses",
+      "apiVersion": "2024-05-01",
+      "name": "distrischool-worker-ip",
+      "location": "[resourceGroup().location]",
+      "tags": {
+        "Project": "distrischool-demo"
+      },
+      "properties": {
+        "publicIPAllocationMethod": "Static",
+        "publicIPAddressVersion": "IPv4"
+      },
+      "sku": {
+        "name": "Standard",
+        "tier": "Regional"
+      }
+    },
+    {
+      "type": "Microsoft.Network/networkInterfaces",
+      "apiVersion": "2024-05-01",
+      "name": "distrischool-worker-nic",
+      "location": "[resourceGroup().location]",
+      "tags": {
+        "Project": "distrischool-demo"
+      },
+      "properties": {
+        "ipConfigurations": [
+          {
+            "name": "primary",
+            "properties": {
+              "primary": true,
+              "privateIPAllocationMethod": "Static",
+              "privateIPAddress": "10.70.1.5",
+              "privateIPAddressVersion": "IPv4",
+              "subnet": {
+                "id": "[resourceId('Microsoft.Network/virtualNetworks/subnets', 'distrischool-vnet', 'cluster')]"
+              },
+              "publicIPAddress": {
+                "id": "[resourceId('Microsoft.Network/publicIPAddresses', 'distrischool-worker-ip')]"
+              }
+            }
+          }
+        ]
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/virtualNetworks', 'distrischool-vnet')]",
+        "[resourceId('Microsoft.Network/publicIPAddresses', 'distrischool-worker-ip')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Compute/virtualMachines",
+      "apiVersion": "2024-07-01",
+      "name": "distrischool-worker",
+      "location": "[resourceGroup().location]",
+      "tags": {
+        "Project": "distrischool-demo"
+      },
+      "properties": {
+        "hardwareProfile": {
+          "vmSize": "[parameters('vmSize')]"
+        },
+        "storageProfile": {
+          "imageReference": {
+            "publisher": "Canonical",
+            "offer": "ubuntu-24_04-lts",
+            "sku": "server",
+            "version": "[parameters('imageVersion')]"
+          },
+          "osDisk": {
+            "name": "distrischool-worker-os",
+            "createOption": "FromImage",
+            "diskSizeGB": 64,
+            "caching": "ReadWrite",
+            "deleteOption": "Delete",
+            "managedDisk": {
+              "storageAccountType": "StandardSSD_LRS"
+            }
+          }
+        },
+        "osProfile": {
+          "computerName": "distrischool-worker",
+          "adminUsername": "distrischooladmin",
+          "linuxConfiguration": {
+            "disablePasswordAuthentication": true,
+            "provisionVMAgent": true,
+            "ssh": {
+              "publicKeys": [
+                {
+                  "path": "/home/distrischooladmin/.ssh/authorized_keys",
+                  "keyData": "[parameters('adminPublicKey')]"
+                }
+              ]
+            }
+          }
+        },
+        "networkProfile": {
+          "networkInterfaces": [
+            {
+              "id": "[resourceId('Microsoft.Network/networkInterfaces', 'distrischool-worker-nic')]",
+              "properties": {
+                "primary": true,
+                "deleteOption": "Delete"
+              }
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/networkInterfaces', 'distrischool-worker-nic')]"
+      ]
+    }
+  ],
+  "outputs": {
+    "publicUrl": {
+      "type": "string",
+      "value": "[concat('https://', reference(resourceId('Microsoft.Network/publicIPAddresses', 'distrischool-server-ip'), '2024-05-01').dnsSettings.fqdn)]"
+    },
+    "serverId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Compute/virtualMachines', 'distrischool-server')]"
+    },
+    "workerId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Compute/virtualMachines', 'distrischool-worker')]"
+    },
+    "serverIp": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Network/publicIPAddresses', 'distrischool-server-ip'), '2024-05-01').ipAddress]"
+    },
+    "workerIp": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Network/publicIPAddresses', 'distrischool-worker-ip'), '2024-05-01').ipAddress]"
+    }
+  }
+}
