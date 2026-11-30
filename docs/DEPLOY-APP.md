@@ -9,8 +9,9 @@ em [Azure](AZURE.md) e [AWS](AWS.md).
 O reconciliador `infra/aws/deploy.py`, seu bootstrap e `k8s/overlays/aws` são compartilhados.
 Os nomes mantêm compatibilidade com releases anteriores; o deploy da aplicação não chama APIs AWS.
 O gerenciador Azure `install` prepara server/worker e executa a instalação da release. O comando
-`provision` cria somente os recursos ARM. A integração Azure ainda requer validação real de HTTPS,
-login e WebSocket; os testes locais não comprovam essa implantação.
+`provision` cria somente os recursos ARM. A implantação Azure foi validada no ambiente público
+com HTTPS, login e entrega de uma notificação via Kafka, REST e duas conexões WebSocket.
+O endereço e as evidências da demonstração estão em [Azure](AZURE.md).
 
 O overlay `k8s/overlays/aws` mantém duas réplicas iniciais dos cinco serviços Java, seus HPAs/PDBs e duas réplicas do frontend. PostgreSQL e Kafka usam `local-path`, presos ao nó com label `distrischool.io/node=server`; o segundo nó usa `distrischool.io/node=worker`. Isso preserva os volumes entre deploys, mas não torna os bancos ou o Kafka altamente disponíveis. A exclusão da infraestrutura pode remover os dados; deploy da aplicação não apaga PVCs nem faz prune.
 
