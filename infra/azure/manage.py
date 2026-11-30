@@ -328,6 +328,24 @@ def install(client, args):
     print('URL validada pelo smoke: ' + public_url)
 
 
+def admin_access_script(public_url):
+    artifact = io.BytesIO()
+    with tarfile.open(fileobj=artifact, mode='w:gz') as archive:
+        archive.add(HERE / 'admin-access.py', arcname='admin-access.py')
+        archive.add(SHARED / 'deploy.py', arcname='deploy.py')
+    encoded = base64.b64encode(artifact.getvalue()).decode()
+    return ("#!/bin/bash\nset -eu\numask 077\nwork=$(mktemp -d)\ntrap 'rm -rf \"$work\"' EXIT\n"
+            + "printf '%s' '" + encoded + "' | base64 -d | tar xz -C \"$work\"\n"
+            + 'python3 "$work/admin-access.py" --deploy-source "$work/deploy.py" --public-url '
+            + shlex.quote(public_url) + '\n')
+
+
+def admin_access(client):
+    outputs = client.outputs()
+    # Aguarda deploy anterior (1200s), reconcilia (2400s) e reserva tempo para restaurar timer/config.
+    print(client.run(outputs['serverId'], admin_access_script(outputs['publicUrl']), timeout=4200))
+
+
 def status(client):
     group = client.group()
     if not group:
@@ -359,7 +377,7 @@ def power(client, args, start):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['check', 'provision', 'status', 'install', 'start', 'stop', 'delete'])
+    parser.add_argument('action', choices=['check', 'provision', 'status', 'install', 'admin-access', 'start', 'stop', 'delete'])
     parser.add_argument('--subscription', required=True)
     parser.add_argument('--tenant', required=True)
     parser.add_argument('--config-dir', default=str(REPO / '.azure-state/cli'))
@@ -381,7 +399,7 @@ def main():
     if not re.fullmatch(r'distrischool-demo(?:-[a-z0-9-]{1,32})?', args.group):
         parser.error('Use grupo dedicado distrischool-demo ou distrischool-demo-<sufixo>.')
     client = Azure(args)
-    details = client.identity(require_trial=args.action in ('check', 'provision', 'install', 'start'))
+    details = client.identity(require_trial=args.action in ('check', 'provision', 'install', 'admin-access', 'start'))
     if args.action == 'check':
         print(json.dumps({'subscription': details['subscriptionId'], 'state': details['state'],
                           'policies': details['subscriptionPolicies'], 'capacity': client.capacity()}, indent=2))
@@ -391,6 +409,8 @@ def main():
         status(client)
     elif args.action == 'install':
         install(client, args)
+    elif args.action == 'admin-access':
+        admin_access(client)
     elif args.action in ('start', 'stop'):
         power(client, args, start=args.action == 'start')
         status(client)

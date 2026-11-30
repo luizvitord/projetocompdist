@@ -421,8 +421,12 @@ ProblemDetail) e `event/` (outbox e Kafka).
 
 A implantação de demonstração foi preparada para duas VMs Azure com K3s e HTTPS via Caddy.
 A alternativa AWS usa EC2/K3s e CloudFront; seu provisionamento ficou bloqueado pela verificação
-da conta. A integração Azure ainda precisa de provisionamento e validação reais: código e CI
-aprovados não comprovam um ambiente público funcionando.
+da conta. O ambiente Azure foi publicado e validado; o procedimento e as evidências estão
+em [docs/AZURE.md](docs/AZURE.md).
+
+Grafana, Prometheus e Mailpit podem ser acessados por `/grafana/`, `/prometheus/` e `/mailpit/`
+no mesmo domínio HTTPS, após habilitar `admin-access`. Os três exigem a senha administrativa;
+veja [acesso aos painéis](docs/AZURE.md#abrir-grafana-prometheus-e-mailpit-pelo-domínio).
 
 GitHub Actions testa os cinco serviços Java, frontend, infraestrutura, manifests e E2E isolado
 antes de publicar seis imagens e uma release. Com o timer habilitado, o cluster consulta releases

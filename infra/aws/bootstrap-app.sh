@@ -27,6 +27,10 @@ export REPOSITORY=luizvitord/projetocompdist
 export ENV_FILE=/etc/distrischool/app.env
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 export STATE_DIR=/var/lib/distrischool
+export ADMIN_INTERFACES=false
+if [ -f /etc/distrischool/deploy.env ] && grep -qx 'ADMIN_INTERFACES=true' /etc/distrischool/deploy.env; then
+  export ADMIN_INTERFACES=true
+fi
 python3 /opt/distrischool/deploy.py --bootstrap --release-tag "$RELEASE_TAG"
 kubectl apply -f - <<'YAML'
 apiVersion: v1
@@ -104,6 +108,7 @@ PUBLIC_URL=$PUBLIC_URL
 ENV_FILE=/etc/distrischool/app.env
 KUBECONFIG=/etc/distrischool/kubeconfig
 STATE_DIR=/var/lib/distrischool
+ADMIN_INTERFACES=$ADMIN_INTERFACES
 PATH=/usr/local/bin:/usr/bin:/bin
 EOF
 chmod 600 /etc/distrischool/deploy.env /etc/distrischool/kubeconfig

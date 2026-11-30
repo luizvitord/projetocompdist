@@ -171,6 +171,46 @@ A publicação do CI não inclui credenciais Azure. Veja [CI/CD](CI-CD.md) e [de
 
 ## Operar e encerrar
 
+### Abrir Grafana, Prometheus e Mailpit pelo domínio
+
+Após uma instalação saudável, habilite as interfaces com o mesmo login pessoal da CLI:
+
+```sh
+python3 infra/azure/manage.py admin-access "${args[@]}"
+```
+
+No Windows: `./infra/azure/gerenciar.ps1 -Acao admin-access @opcoes`.
+Isso configura o Caddy já instalado e ajusta os caminhos dos três serviços:
+
+- `https://<hostname-da-demo>/grafana/`
+- `https://<hostname-da-demo>/prometheus/`
+- `https://<hostname-da-demo>/mailpit/`
+
+O navegador solicita **usuário `admin`** e a senha **`GRAFANA_ADMIN_PASSWORD`** do
+`.env.azure` privado usado na implantação. O login próprio do Grafana usa a mesma
+credencial. A autenticação do proxy também protege APIs, assets e WebSocket desses
+painéis. O Mailpit recebe os emails de demonstração, inclusive links de redefinição
+de senha; não encaminha mensagens para caixas reais.
+
+O comando lê a senha somente na VM e salva apenas um hash bcrypt no Caddy, em arquivo
+restrito ao administrador e ao serviço. Não abre portas nem cria recursos Azure. Os
+Services continuam ClusterIP e não há Ingress administrativo alternativo. A aplicação,
+o login e o WebSocket escolar continuam usando os caminhos existentes.
+
+`ADMIN_INTERFACES=true`, em `/etc/distrischool/deploy.env`, faz o reconciliador gerar
+os ajustes dos três painéis a cada deploy, inclusive ao aplicar bundles anteriores.
+O timer continua acompanhando as releases estáveis da master. `admin-access` atualiza
+o código confiável do reconciliador via Run Command e reaplica o commit instalado;
+não depende de promover imagens da branch. Os bootstraps preservam essa configuração.
+Compose e Minikube mantêm seus acessos locais.
+
+O Caddy resolve os ClusterIPs na habilitação. Se um Service for excluído/recriado,
+repita `admin-access`. Em falha de validação/rollout, o comando preserva as rotas
+públicas anteriores; a configuração desejada de subpaths permanece no reconciliador
+para retomada. Confira os pods antes de repetir. Não edite ou publique o `.env.azure`.
+
+### Desligar ou remover a demonstração
+
 Reutilize os mesmos argumentos de assinatura, diretório, grupo e localização:
 
 ```sh

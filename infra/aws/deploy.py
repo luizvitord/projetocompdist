@@ -39,6 +39,7 @@ class Config:
     public_url: str
     env_file: Path
     state_dir: Path
+    admin_interfaces: bool = False
 
 
 def validate_release(manifest, repository, tag):
@@ -180,7 +181,7 @@ def check_existing_secrets(values, run):
                 raise DeployError('Resposta inválida ao conferir Secrets existentes.') from error
 
 
-def prepare_overlay(directory, values, manifest, public_url):
+def prepare_overlay(directory, values, manifest, public_url, admin_interfaces=False):
     overlay = directory / 'k8s/overlays/aws'
     env_helper().write_kubernetes(overlay / '.secrets', values)
     # Kustomization pai aplica apenas dados validados; não precisa de parser YAML/dependências pip.
@@ -197,6 +198,38 @@ def prepare_overlay(directory, values, manifest, public_url):
              'literals': ['FRONTEND_ORIGIN=' + public_url]},
         ],
     }
+    if admin_interfaces:
+        # Configuração confiável do host: persiste mesmo ao aplicar bundles anteriores.
+        # Não cria Ingress; o Caddy autentica os caminhos antes de acessar os Services.
+        grafana = {
+            'name': 'grafana',
+            'env': [
+                {'name': 'GF_SERVER_ROOT_URL', 'value': public_url + '/grafana/'},
+                {'name': 'GF_SERVER_SERVE_FROM_SUB_PATH', 'value': 'true'},
+            ],
+            **{probe: {'httpGet': {'path': '/grafana/api/health'}}
+               for probe in ('startupProbe', 'readinessProbe', 'livenessProbe')},
+        }
+        mailpit = {
+            'name': 'mailpit',
+            'env': [{'name': 'MP_WEBROOT', 'value': '/mailpit/'}],
+            'readinessProbe': {'httpGet': {'path': '/mailpit/readyz'}},
+            'livenessProbe': {'httpGet': {'path': '/mailpit/livez'}},
+        }
+        document['patches'] = [
+            {'patch': json.dumps({
+                'apiVersion': 'apps/v1', 'kind': 'Deployment',
+                'metadata': {'name': container['name'], 'namespace': NAMESPACE},
+                'spec': {'template': {'spec': {'containers': [container]}}},
+            })} for container in (grafana, mailpit)
+        ]
+        document['patches'].append({
+            'target': {'group': 'apps', 'version': 'v1', 'kind': 'Deployment', 'name': 'prometheus'},
+            'patch': json.dumps([
+                {'op': 'add', 'path': '/spec/template/spec/containers/0/args/-', 'value': value}
+                for value in ('--web.external-url=/prometheus/', '--web.route-prefix=/')
+            ]),
+        })
     (wrapper / 'kustomization.yaml').write_text(json.dumps(document), encoding='utf-8')
     return wrapper
 
@@ -217,9 +250,10 @@ def reconcile(manifest, payload, config, run=kubectl, smoke=None, bootstrap=Fals
             status_file = config.state_dir / 'status.json'
             status = json.loads(status_file.read_text()) if status_file.exists() else {}
             if (previous.is_file() and json.loads(previous.read_text()) == manifest and
-                    status.get('status') == 'applied' and status.get('publicUrl') == config.public_url.rstrip('/')):
+                    status.get('status') == 'applied' and status.get('publicUrl') == config.public_url.rstrip('/') and
+                    status.get('adminInterfaces', False) is config.admin_interfaces):
                 return 'unchanged'
-            overlay = prepare_overlay(Path(work), values, manifest, config.public_url.rstrip('/'))
+            overlay = prepare_overlay(Path(work), values, manifest, config.public_url.rstrip('/'), config.admin_interfaces)
             rendered = run(['kustomize', str(overlay)])
             if not rendered.strip():
                 raise DeployError('Renderização vazia.')
@@ -233,7 +267,9 @@ def reconcile(manifest, payload, config, run=kubectl, smoke=None, bootstrap=Fals
                 run(['-n', NAMESPACE, 'rollout', 'status', 'deployment/' + name, '--timeout=600s'])
             (smoke or smoke_test)(config.public_url.rstrip('/'))
             private_json(previous, manifest)
-            private_json(config.state_dir / 'status.json', {'status': 'applied', 'commit': manifest['commit'], 'publicUrl': config.public_url.rstrip('/'), 'time': int(time.time())})
+            private_json(config.state_dir / 'status.json', {'status': 'applied', 'commit': manifest['commit'],
+                         'publicUrl': config.public_url.rstrip('/'), 'adminInterfaces': config.admin_interfaces,
+                         'time': int(time.time())})
             return 'applied'
     except Exception:
         private_json(config.state_dir / 'status.json', {'status': 'failed', 'commit': manifest['commit'], 'time': int(time.time())})
@@ -373,11 +409,14 @@ def main():
     parser.add_argument('--state-dir', type=Path, default=Path(os.environ.get('STATE_DIR', '/var/lib/distrischool')))
     parser.add_argument('--release-tag', help='Permite prerelease explícita; sem isso usa latest estável.')
     parser.add_argument('--bootstrap', action='store_true', help='Cria namespace usando credencial administrativa inicial.')
+    parser.add_argument('--admin-interfaces', action='store_true',
+                        default=os.environ.get('ADMIN_INTERFACES', '').lower() == 'true',
+                        help='Configura subpaths internos para acesso administrativo autenticado pelo Caddy.')
     args = parser.parse_args()
     if not args.public_url:
         parser.error('PUBLIC_URL ou --public-url é obrigatório.')
     os.umask(0o077)
-    config = Config(args.repository, args.public_url, args.env_file, args.state_dir)
+    config = Config(args.repository, args.public_url, args.env_file, args.state_dir, args.admin_interfaces)
     try:
         read_environment(config.env_file)
         with deployment_lock(config.state_dir):
