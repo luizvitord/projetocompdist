@@ -21,6 +21,10 @@ gerou a mesma notificação persistida no REST e entregue em duas conexões WSS 
 o aluno foi excluído e a notificação de teste marcada como lida. Essa prova não identifica
 em qual réplica cada conexão WebSocket foi atendida.
 
+A observação após a primeira subida revelou expulsões do Grafana por exceder o `emptyDir`
+de 256 MiB, mesmo com memória e disco livres nos nós. O limite do volume temporário foi
+ajustado para 1 GiB; isso usa o disco já provisionado e não cria um recurso Azure adicional.
+
 ## Conta e créditos
 
 Crie uma conta pelo [Azure gratuito](https://azure.microsoft.com/free/) e escolha **Free Trial**.

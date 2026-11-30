@@ -95,7 +95,9 @@ spec:
       volumes:
         - name: dados
           emptyDir:
-            sizeLimit: 256Mi
+            # Na inicializacao do Grafana 13, o volume excedeu 256 MiB; o kubelet
+            # expulsava o pod mesmo com CPU/memoria livres na demonstracao Azure.
+            sizeLimit: 1Gi
         - name: datasources
           configMap:
             name: grafana-datasources

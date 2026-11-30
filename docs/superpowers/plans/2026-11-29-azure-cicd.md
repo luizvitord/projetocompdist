@@ -76,3 +76,6 @@ URL: https://distrischool-5cd3c16656.eastus.cloudapp.azure.com.
 Dois nós Ready, 20 pods Ready sem reinícios, cinco PVCs Bound, cinco HPAs com métricas,
 10/10 alvos Prometheus disponíveis e Grafana saudável. Smoke de cadastro sintético
 confirmou notificação REST + duas conexões WSS em 2,73 s; cadastro removido ao final.
+
+Na observação prolongada, Grafana foi expulso por ultrapassar o emptyDir de 256 MiB.
+Limite ajustado para 1 GiB no manifesto; validar estabilidade após aplicar a release final.
