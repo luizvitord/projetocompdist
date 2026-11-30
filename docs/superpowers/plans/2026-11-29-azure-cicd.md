@@ -47,7 +47,7 @@ segredos protegidos; Caddy fornece HTTPS; o reconciliador existente instala rele
 - [x] Incluir testes Azure no job de contratos e ajustar linguagem para ambos provedores.
 - [x] Executar testes de scripts/AWS/Azure, actionlint, renderização Kustomize.
 - [x] Revisão independente do diff, corrigir achados concretos e commit.
-- [ ] Publicar branch autorizada, atualizar PR e verificar Actions/release.
+- [ ] Publicar branch autorizada, atualizar PR e verificar Actions/release (push/PR atualizados; execucoes em curso).
 
 ### Task 3: Validar a implantação real (depende da conta do usuário)
 
@@ -59,6 +59,10 @@ segredos protegidos; Caddy fornece HTTPS; o reconciliador existente instala rele
 Estado inicial: Tasks 1–2 autorizadas pela solicitação de transplante; Task 3 depende
 da criação e autenticação da conta Azure. Não há recursos Azure criados neste ponto.
 
-Validação local: 15 testes Azure, 28 do reconciliador/AWS e 24 de configuração/CI passaram.
+Validação local: 17 testes Azure, 28 do reconciliador/AWS e 24 de configuração/CI passaram.
 Bash/JSON, schemas ARM/Traefik e Caddy validate passaram; actionlint 1.7.12 e
 renderização Kustomize passaram. Revisão independente corrigiu stop após ARM parcial.
+
+Conta autenticada: FreeTrial Enabled, spendingLimit On. Catálogo/quota confirmaram
+eastus/Standard_D2as_v4; cada VM 2 vCPU/8 GiB. Consultas REST evitam a demora do
+list-skus da CLI. Registro de provedores e quotas numéricas como strings cobertos.

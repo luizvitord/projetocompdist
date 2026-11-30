@@ -59,6 +59,13 @@ class AzureManageTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.module.validate_capacity(self.sku(), [])
 
+    def test_quota_numbers_returned_as_strings_by_cli_are_supported(self):
+        quotas = self.quotas()
+        for quota in quotas:
+            quota['limit'] = str(quota['limit'])
+            quota['currentValue'] = str(quota['currentValue'])
+        self.module.validate_capacity(self.sku(), quotas)
+
     def test_small_or_arm_vm_is_not_silently_accepted(self):
         for name, value in [('MemoryGB', '4'), ('vCPUs', '1'), ('CpuArchitectureType', 'Arm64')]:
             sku = self.sku()
@@ -145,6 +152,17 @@ class AzureManageTest(unittest.TestCase):
         self.module.power(client, args, start=False)
         self.assertEqual(('vm', 'deallocate', '--resource-group', 'distrischool-demo',
                           '--name', 'distrischool-server'), calls[-1])
+
+    def test_unregistered_compute_stops_before_sku_query(self):
+        client = self.module.Azure.__new__(self.module.Azure)
+        calls = []
+        def call(*command):
+            calls.append(command)
+            return {'registrationState': 'NotRegistered'}
+        client.call = call
+        with self.assertRaisesRegex(ValueError, 'registrado'):
+            client.capacity()
+        self.assertEqual([('provider', 'show', '--namespace', 'Microsoft.Compute')], calls)
 
 
 if __name__ == '__main__':

@@ -14,7 +14,7 @@ import subprocess
 import tarfile
 import tempfile
 import time
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 import uuid
 
 HERE = Path(__file__).resolve().parent
@@ -44,7 +44,7 @@ def validate_capacity(sku, usages):
     quotas = {item['name']['value'].lower(): item for item in usages}
     for name in ('cores', sku.get('family', '')):
         quota = quotas.get(name.lower())
-        if not quota or quota['limit'] - quota['currentValue'] < 2 * cpus:
+        if not quota or int(quota['limit']) - int(quota['currentValue']) < 2 * cpus:
             raise ValueError('Quota insuficiente ou desconhecida para duas VMs: ' + name)
 
 
@@ -152,12 +152,23 @@ class Azure:
         return {key: value['value'] for key, value in props['outputs'].items()}
 
     def capacity(self):
-        results = self.call('vm', 'list-skus', '--location', self.args.location,
-                            '--size', self.args.vm_size, '--resource-type', 'virtualMachines', '--all')
-        matches = [item for item in results if item['name'] == self.args.vm_size]
+        provider = self.call('provider', 'show', '--namespace', 'Microsoft.Compute')
+        if provider.get('registrationState') not in ('Registered', 'Registering'):
+            raise ValueError('Microsoft.Compute ainda nao registrado. Registre o provedor na assinatura e repita check.')
+        prefix = f'/subscriptions/{self.args.subscription}/providers/Microsoft.Compute/'
+        path = prefix + 'skus?' + urlencode({'api-version': '2021-07-01', '$filter': "location eq '" + self.args.location + "'"})
+        matches = []
+        while path:
+            response = self.rest('get', path)
+            matches.extend(item for item in response.get('value', [])
+                           if item.get('resourceType') == 'virtualMachines' and item.get('name') == self.args.vm_size)
+            next_link = response.get('nextLink')
+            if next_link and not next_link.startswith(ARM + prefix):
+                raise ValueError('Paginacao do catalogo fora da assinatura esperada.')
+            path = next_link.removeprefix(ARM) if next_link else None
         if len(matches) != 1:
             raise ValueError('SKU nao encontrado nesta regiao.')
-        usage = self.call('vm', 'list-usage', '--location', self.args.location)
+        usage = self.rest('get', prefix + f'locations/{self.args.location}/usages?api-version=2024-11-01')['value']
         validate_capacity(matches[0], usage)
         return {'location': self.args.location, 'vmSize': self.args.vm_size,
                 'nodes': 2, 'family': matches[0]['family'], 'capacityAvailable': 'confirmada somente ao criar'}
@@ -185,12 +196,12 @@ def provision(client, args):
     if client.group():
         raise ValueError('Grupo ja existe. Use status/install; provision nao substitui recursos.')
     load_env(args.env_file)
-    print(json.dumps(client.capacity()), flush=True)
     for namespace in ('Microsoft.Compute', 'Microsoft.Network'):
         status = client.call('provider', 'show', '--namespace', namespace)
-        if status.get('registrationState') != 'Registered':
+        if status.get('registrationState') not in ('Registered', 'Registering'):
             print('Registrando provedor ' + namespace, flush=True)
-            client.call('provider', 'register', '--namespace', namespace, '--wait')
+            client.call('provider', 'register', '--namespace', namespace)
+    print(json.dumps(client.capacity()), flush=True)
     client.state.mkdir(parents=True, exist_ok=True, mode=0o700)
     key = client.state / 'admin'
     if not key.with_suffix('.pub').exists():

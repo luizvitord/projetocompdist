@@ -51,6 +51,18 @@ args=(--subscription "$SUBSCRIPTION" --tenant "$TENANT"
 python3 infra/azure/manage.py check "${args[@]}"
 ```
 
+Em uma assinatura recém-criada, `check` pode informar que `Microsoft.Compute` ainda
+não foi registrado. Habilite os provedores na mesma assinatura e repita a consulta:
+
+```sh
+"$AZURE_CLI" provider register --namespace Microsoft.Compute --subscription "$SUBSCRIPTION" --wait
+"$AZURE_CLI" provider register --namespace Microsoft.Network --subscription "$SUBSCRIPTION" --wait
+python3 infra/azure/manage.py check "${args[@]}"
+```
+
+Registrar um provedor não faz upgrade do trial. `provision` também registra esses
+provedores antes de consultar quotas e criar recursos.
+
 `AZURE_CONFIG_DIR` isola a configuração e autenticação desta demo. O padrão do gerenciador é
 `.azure-state/cli`; mantenha login e gerenciador no mesmo diretório. Não compartilhe essa pasta.
 No Windows, o wrapper usa Python disponível como `python`. O mesmo fluxo em PowerShell começa com:
