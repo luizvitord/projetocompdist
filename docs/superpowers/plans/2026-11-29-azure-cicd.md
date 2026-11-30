@@ -47,22 +47,32 @@ segredos protegidos; Caddy fornece HTTPS; o reconciliador existente instala rele
 - [x] Incluir testes Azure no job de contratos e ajustar linguagem para ambos provedores.
 - [x] Executar testes de scripts/AWS/Azure, actionlint, renderização Kustomize.
 - [x] Revisão independente do diff, corrigir achados concretos e commit.
-- [ ] Publicar branch autorizada, atualizar PR e verificar Actions/release (push/PR atualizados; execucoes em curso).
+- [x] Publicar branch autorizada, atualizar PR e verificar Actions/release (push 46333171546 e PR 46333177374 aprovados; release 37c4aef publicada).
 
 ### Task 3: Validar a implantação real (depende da conta do usuário)
 
-- [ ] Login isolado e conferência explícita de Free Trial/spending limit/quotas/SKU.
-- [ ] Validar ARM, provisionar grupo dedicado e instalar server/worker.
-- [ ] Instalar release aprovada, validar HTTPS/login/WebSocket, Kafka e réplicas.
-- [ ] Registrar URL/commit/estado, operação do timer e procedimentos de encerramento.
+- [x] Login isolado e conferência explícita de Free Trial/spending limit/quotas/SKU.
+- [x] Validar ARM, provisionar grupo dedicado e instalar server/worker.
+- [x] Instalar release aprovada, validar HTTPS/login/WebSocket, Kafka e réplicas.
+- [x] Registrar URL/commit/estado, operação do timer e procedimentos de encerramento.
 
-Estado inicial: Tasks 1–2 autorizadas pela solicitação de transplante; Task 3 depende
-da criação e autenticação da conta Azure. Não há recursos Azure criados neste ponto.
+Estado em 29/11/2026: infraestrutura e aplicação publicadas. Nenhum merge na master.
+O timer está ativo; atualização automática estável aguarda publicação pela master.
+Uma conexão interrompida durante GET de polling foi diagnosticada nos logs da CLI;
+não houve falha de instalação da aplicação (Run Command Succeeded, exitCode 0).
+O GET transitório agora tem tentativas limitadas, sem repetir PUT. A limpeza do recurso
+temporário aguarda ARM e não transforma execução bem-sucedida em falha de instalação.
 
-Validação local: 17 testes Azure, 28 do reconciliador/AWS e 24 de configuração/CI passaram.
+Validação local: 23 testes Azure, 28 do reconciliador/AWS e 24 de configuração/CI passaram.
 Bash/JSON, schemas ARM/Traefik e Caddy validate passaram; actionlint 1.7.12 e
 renderização Kustomize passaram. Revisão independente corrigiu stop após ARM parcial.
 
 Conta autenticada: FreeTrial Enabled, spendingLimit On. Catálogo/quota confirmaram
 eastus/Standard_D2as_v4; cada VM 2 vCPU/8 GiB. Consultas REST evitam a demora do
 list-skus da CLI. Registro de provedores e quotas numéricas como strings cobertos.
+
+Release inicial: 37c4aef31cd4b7ae2c6f28d4a74a40809701cb6b.
+URL: https://distrischool-5cd3c16656.eastus.cloudapp.azure.com.
+Dois nós Ready, 20 pods Ready sem reinícios, cinco PVCs Bound, cinco HPAs com métricas,
+10/10 alvos Prometheus disponíveis e Grafana saudável. Smoke de cadastro sintético
+confirmou notificação REST + duas conexões WSS em 2,73 s; cadastro removido ao final.

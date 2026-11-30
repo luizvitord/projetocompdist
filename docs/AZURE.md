@@ -1,13 +1,25 @@
 # Demonstração na Azure
 
 Esta alternativa usa duas VMs Ubuntu 24.04 x64 com K3s, preservando os cinco serviços Java,
-frontend, quatro PostgreSQL, Kafka, WebSocket e monitoramento. O candidato inicial é
-`Standard_D2s_v5` (2 vCPU/8 GiB por VM) em `eastus2`; disponibilidade e quotas dependem da
-assinatura. K3s em VMs não é AKS nem representa adoção de Terraform/Ansible.
+frontend, quatro PostgreSQL, Kafka, WebSocket e monitoramento. A demonstração usa
+`Standard_D2as_v4` (2 vCPU/8 GiB por VM) em `eastus`, combinação disponível na assinatura
+Free Trial utilizada. Disponibilidade e quotas variam por assinatura. K3s em VMs não é AKS
+nem representa adoção de Terraform/Ansible.
 
-**Estado:** integração preparada para validação. Este guia não comprova recursos Azure criados
-nem URL pública funcionando. A branch `feat/aws-cicd` continua separada da master; prévias
-publicadas pelo CI precisam ser instaladas explicitamente.
+**Estado em 29/11/2026:** demonstração publicada em
+[DistriSchool na Azure](https://distrischool-5cd3c16656.eastus.cloudapp.azure.com).
+Grupo `distrischool-demo`, dois nós K3s Ready, 20 pods saudáveis e certificado Let's Encrypt.
+A branch `feat/aws-cicd` continua separada da master; prévias publicadas pelo CI precisam
+ser instaladas explicitamente.
+
+A instalação inicial usou a [release de prévia `37c4aef`](https://github.com/luizvitord/projetocompdist/releases/tag/deploy-37c4aef31cd4b7ae2c6f28d4a74a40809701cb6b),
+aprovada no [CI de push](https://github.com/luizvitord/projetocompdist/actions/runs/46333171546)
+e [CI do PR](https://github.com/luizvitord/projetocompdist/actions/runs/46333177374).
+Foram confirmados HTTPS, login, tela sem divulgação da credencial inicial, cinco HPAs
+com métricas, Prometheus com 10/10 alvos disponíveis e Grafana saudável. Um aluno sintético
+gerou a mesma notificação persistida no REST e entregue em duas conexões WSS via Kafka;
+o aluno foi excluído e a notificação de teste marcada como lida. Essa prova não identifica
+em qual réplica cada conexão WebSocket foi atendida.
 
 ## Conta e créditos
 
@@ -26,6 +38,12 @@ quota regional, quota da família e restrições do SKU antes de provisionar. Qu
 não garante capacidade de alocação. Se a região/SKU estiver indisponível, escolha outra combinação
 permitida que preserve a capacidade planejada; não reduza automaticamente réplicas ou memória.
 [Quotas de VMs](https://learn.microsoft.com/azure/virtual-machines/quotas).
+
+Na consulta de 29/11/2026 ao catálogo de preços, cada `Standard_D2as_v4` Linux em `eastus`
+custava US$ 0,096/h: US$ 0,192/h pelas duas VMs, ou US$ 4,608 por 24 horas somente de
+computação. Discos, IPs públicos e eventual tráfego são adicionais. Esses recursos consomem
+o crédito do trial; consulte o portal para o saldo e consumo efetivos.
+[API oficial de preços](https://learn.microsoft.com/rest/api/cost-management/retail-prices/azure-retail-prices).
 
 ## Preparar a máquina e autenticar
 
@@ -46,7 +64,7 @@ TENANT=00000000-0000-0000-0000-000000000000
 
 args=(--subscription "$SUBSCRIPTION" --tenant "$TENANT"
       --config-dir "$AZURE_CONFIG_DIR" --az-cli "$AZURE_CLI"
-      --location eastus2 --vm-size Standard_D2s_v5 --group distrischool-demo
+      --location eastus --vm-size Standard_D2as_v4 --group distrischool-demo
       --env-file .env.azure)
 python3 infra/azure/manage.py check "${args[@]}"
 ```
@@ -72,12 +90,14 @@ $env:AZURE_CONFIG_DIR = Join-Path $PWD '.azure-state/cli'
 $subscription = '00000000-0000-0000-0000-000000000000'
 $tenant = '00000000-0000-0000-0000-000000000000'
 az login --tenant $tenant --use-device-code
-$opcoes = @{ Subscription=$subscription; Tenant=$tenant; ConfigDir=$env:AZURE_CONFIG_DIR }
+$opcoes = @{ Subscription=$subscription; Tenant=$tenant; ConfigDir=$env:AZURE_CONFIG_DIR; Regiao='eastus'; VmSize='Standard_D2as_v4' }
 ./infra/azure/gerenciar.ps1 -Acao check @opcoes
 ```
 
 O wrapper aceita `-AzCli`, `-Regiao`, `-VmSize`, `-Grupo` e `-EnvFile` equivalentes aos argumentos
-Python. Use `-Acao provision`, depois `-Acao install -ReleaseTag deploy-<SHA completo>`; para
+Python. Informe região e SKU explicitamente: os defaults dos scripts continuam sendo os
+candidatos iniciais `eastus2`/`Standard_D2s_v5`. Use `-Acao provision`, depois
+`-Acao install -ReleaseTag deploy-<SHA completo>`; para
 excluir, use `-Acao delete -ConfirmarExclusao`, sempre com `@opcoes`.
 [Configuração isolada](https://learn.microsoft.com/cli/azure/azure-cli-configuration).
 
@@ -114,13 +134,18 @@ O token e `.env` são enviados por `protectedParameters` do Managed Run Command;
 customData, bundle, logs ou argumentos literais. Reinstalações preservam os segredos existentes
 e recusam valores diferentes. Execução de Run Command só conta como sucesso com
 `executionState=Succeeded` e `exitCode=0`.
+Se a conexão da CLI cair durante o polling, apenas o GET é repetido, até três falhas
+transitórias consecutivas. O PUT que dispara a instalação nunca é reenviado automaticamente.
+Uma falha ao limpar o recurso temporário depois do sucesso gera aviso; confira o comando
+indicado antes de repetir a instalação.
 [Run Command](https://learn.microsoft.com/azure/virtual-machines/linux/run-command-managed).
 
 ## HTTPS, dados e entrega contínua
 
 O hostname retornado em `dnsSettings.fqdn` da Public IP dispensa compra de domínio. Caddy obtém
 e renova o certificado ACME; isso exige DNS resolvendo para o servidor e acesso público às portas
-80/443. A emissão precisa ser confirmada no ambiente real. Caddy encaminha ao IP privado do
+80/443. A emissão foi confirmada nesta demonstração e deve ser conferida em uma nova implantação.
+Caddy encaminha ao IP privado do
 servidor na porta 30880, do Traefik configurado como NodePort, com ServiceLB desativado.
 Portal, `/api` e `/ws` permanecem na mesma origem HTTPS. A URL pública também configura CORS e
 links de recuperação de senha.

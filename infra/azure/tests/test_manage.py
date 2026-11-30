@@ -114,7 +114,8 @@ class AzureManageTest(unittest.TestCase):
         calls = []
         responses = iter([{}, {'properties': {'provisioningState': 'Succeeded'}},
                           {'properties': {'instanceView': {'executionState': 'Running'}}},
-                          {'properties': {'instanceView': {'executionState': 'Succeeded', 'exitCode': 0, 'output': 'ready'}}}, {}])
+                          {'properties': {'provisioningState': 'Succeeded',
+                                          'instanceView': {'executionState': 'Succeeded', 'exitCode': 0, 'output': 'ready'}}}, {}])
         def rest(method, *args, **kwargs):
             calls.append(method)
             return next(responses)
@@ -122,6 +123,100 @@ class AzureManageTest(unittest.TestCase):
         with patch.object(self.module.time, 'sleep'):
             self.assertEqual('ready', client.run('/vm', 'script', {'PRIVATE': 'value'}))
         self.assertEqual(['put', 'get', 'get', 'get', 'delete'], calls)
+
+    def test_successful_script_waits_for_arm_before_cleanup_without_reexecution(self):
+        client = self.module.Azure.__new__(self.module.Azure)
+        client.group = lambda: {'location': 'eastus2'}
+        calls = []
+        arm_ready = False
+        def rest(method, *args, **kwargs):
+            nonlocal arm_ready
+            calls.append(method)
+            if method == 'put':
+                return {}
+            if method == 'get':
+                state = 'Succeeded' if calls.count('get') > 1 else 'Creating'
+                arm_ready = state == 'Succeeded'
+                return {'properties': {'provisioningState': state, 'instanceView': {
+                    'executionState': 'Succeeded', 'exitCode': 0, 'output': 'ready'}}}
+            if not arm_ready:
+                raise RuntimeError('Conflict: ARM ainda criando o recurso.')
+            return {}
+        client.rest = rest
+        with patch.object(self.module.time, 'sleep'):
+            self.assertEqual('ready', client.run('/vm', 'script'))
+        self.assertEqual(['put', 'get', 'get', 'delete'], calls)
+
+    def test_cleanup_failure_does_not_turn_successful_script_into_failed_install(self):
+        client = self.module.Azure.__new__(self.module.Azure)
+        client.group = lambda: {'location': 'eastus2'}
+        calls = []
+        def rest(method, *args, **kwargs):
+            calls.append(method)
+            if method == 'delete':
+                raise RuntimeError('private-error-detail')
+            return {'properties': {'provisioningState': 'Succeeded', 'instanceView': {
+                'executionState': 'Succeeded', 'exitCode': 0, 'output': 'ready'}}}
+        client.rest = rest
+        with patch.object(self.module.time, 'sleep'), patch('builtins.print') as output:
+            self.assertEqual('ready', client.run('/vm', 'script'))
+        self.assertEqual(['put', 'get', 'delete'], calls)
+        text = ' '.join(str(call) for call in output.call_args_list)
+        self.assertIn('limpeza', text)
+        self.assertNotIn('private-error-detail', text)
+
+    def test_transient_get_is_retried_without_repeating_put(self):
+        client = self.module.Azure.__new__(self.module.Azure)
+        client.group = lambda: {'location': 'eastus2'}
+        calls = []
+        def rest(method, *args, **kwargs):
+            calls.append(method)
+            if method == 'get' and calls.count('get') == 1:
+                raise self.module.AzureCommandError('Azure rest get: detalhe omitido.', transient=True)
+            return {'properties': {'provisioningState': 'Succeeded', 'instanceView': {
+                'executionState': 'Succeeded', 'exitCode': 0, 'output': 'ready'}}}
+        client.rest = rest
+        with patch.object(self.module.time, 'sleep'):
+            self.assertEqual('ready', client.run('/vm', 'script'))
+        self.assertEqual(['put', 'get', 'get', 'delete'], calls)
+
+    def test_repeated_transient_get_failures_are_bounded(self):
+        client = self.module.Azure.__new__(self.module.Azure)
+        client.group = lambda: {'location': 'eastus2'}
+        calls = []
+        def rest(method, *args, **kwargs):
+            calls.append(method)
+            if method == 'get':
+                raise self.module.AzureCommandError('Azure rest get: detalhe omitido.', transient=True)
+            return {}
+        client.rest = rest
+        with patch.object(self.module.time, 'sleep'), self.assertRaisesRegex(RuntimeError, 'antes de repetir'):
+            client.run('/vm', 'script')
+        self.assertEqual(['put', 'get', 'get', 'get'], calls)
+
+    def test_private_cli_error_identifies_method_and_transient_transport_without_secret(self):
+        client = self.module.Azure.__new__(self.module.Azure)
+        client.args = SimpleNamespace(az_cli='az', subscription='personal')
+        client.env = {}
+        failed = SimpleNamespace(returncode=1, stderr="ConnectionResetError(104, 'Connection reset by peer') private-value")
+        with patch.object(self.module.subprocess, 'run', return_value=failed), self.assertRaises(RuntimeError) as caught:
+            client.call('rest', '--method', 'get', '--url', 'https://management.azure.com/test', private=True)
+        self.assertIn('rest get', str(caught.exception))
+        self.assertNotIn('private-value', str(caught.exception))
+        self.assertTrue(caught.exception.transient)
+
+    def test_failed_execution_is_not_hidden_by_cleanup_handling(self):
+        client = self.module.Azure.__new__(self.module.Azure)
+        client.group = lambda: {'location': 'eastus2'}
+        calls = []
+        def rest(method, *args, **kwargs):
+            calls.append(method)
+            return {'properties': {'provisioningState': 'Failed', 'instanceView': {
+                'executionState': 'Failed', 'exitCode': 1}}}
+        client.rest = rest
+        with patch.object(self.module.time, 'sleep'), self.assertRaisesRegex(RuntimeError, 'Run Command falhou'):
+            client.run('/vm', 'script')
+        self.assertEqual(['put', 'get'], calls)
 
     def test_remote_env_is_private_idempotent_and_never_overwrites_different_values(self):
         script = self.module.install_script('https://demo.eastus2.cloudapp.azure.com', 'deploy-' + 'a' * 40)

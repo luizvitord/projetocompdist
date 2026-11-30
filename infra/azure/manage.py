@@ -24,6 +24,12 @@ ARM = 'https://management.azure.com'
 DEPLOYMENT = 'distrischool'
 
 
+class AzureCommandError(RuntimeError):
+    def __init__(self, message, transient=False):
+        super().__init__(message)
+        self.transient = transient
+
+
 def validate_subscription(details, subscription, tenant):
     if details.get('subscriptionId', '').lower() != subscription.lower() or details.get('tenantId', '').lower() != tenant.lower():
         raise ValueError('Subscription/tenant nao correspondem a conta pessoal esperada.')
@@ -108,7 +114,14 @@ class Azure:
                                 env=self.env, capture_output=True, text=True)
         if result.returncode:
             detail = 'Resposta privada omitida; consulte o estado do comando.' if private else result.stderr.strip()[-3000:]
-            raise RuntimeError('Azure ' + ' '.join(command[:2]) + ': ' + detail)
+            # Classificacao local; nunca propaga traceback/payload privado para a mensagem.
+            transient = any(marker in result.stderr for marker in (
+                'ConnectionResetError', 'Connection reset by peer', 'Connection aborted',
+                'ReadTimeout', 'ConnectTimeout', 'RemoteDisconnected'))
+            operation = ' '.join(command[:2])
+            if command[:2] == ('rest', '--method'):
+                operation = 'rest ' + command[2]
+            raise AzureCommandError('Azure ' + operation + ': ' + detail, transient=transient)
         return json.loads(result.stdout) if result.stdout.strip() else None
 
     def rest(self, method, path, payload=None, private=False):
@@ -182,14 +195,49 @@ class Azure:
         # Um nome novo evita aceitar instanceView antigo. Nunca repetir um PUT no polling.
         self.rest('put', path + '?api-version=2025-04-01', payload, private=True)
         deadline = time.monotonic() + timeout + 180
+        failed_polls = 0
         while time.monotonic() < deadline:
             time.sleep(10)
-            response = self.rest('get', path + '?api-version=2025-04-01&$expand=instanceView', private=True)
+            try:
+                response = self.rest('get', path + '?api-version=2025-04-01&$expand=instanceView', private=True)
+            except AzureCommandError as error:
+                if not error.transient:
+                    raise
+                failed_polls += 1
+                if failed_polls >= 3:
+                    raise RuntimeError('GET do Run Command falhou tres vezes: ' + name
+                                       + '. A execucao pode continuar; consulte-a antes de repetir install.') from None
+                print('GET do Run Command temporariamente indisponivel; repetindo somente consulta: ' + name, flush=True)
+                continue
+            failed_polls = 0
             result = command_result(response)
             if result is not None:
-                self.rest('delete', path + '?api-version=2025-04-01', private=True)
+                self.cleanup_command(path, name, response)
                 return result
         raise TimeoutError('Run Command ainda pendente: ' + name + '. Consulte-o antes de repetir install.')
+
+    def cleanup_command(self, path, name, response):
+        # ExecutionState confirma o script; ProvisioningState confirma o recurso ARM.
+        # Aguarda o segundo antes de DELETE, sem executar novamente o script concluido.
+        deadline = time.monotonic() + 180
+        warning = ('Aviso: execucao concluida; limpeza do Run Command pendente: ' + name
+                   + '. Consulte o recurso; nao repita install por causa da limpeza.')
+        while response.get('properties', {}).get('provisioningState') != 'Succeeded':
+            if (response.get('properties', {}).get('provisioningState') in ('Failed', 'Canceled')
+                    or time.monotonic() >= deadline):
+                print(warning, flush=True)
+                return
+            time.sleep(10)
+            try:
+                response = self.rest('get', path + '?api-version=2025-04-01&$expand=instanceView', private=True)
+            except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+                print(warning, flush=True)
+                return
+            command_result(response)  # Uma falha de execucao nunca vira aviso de limpeza.
+        try:
+            self.rest('delete', path + '?api-version=2025-04-01', private=True)
+        except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
+            print(warning, flush=True)
 
 
 def provision(client, args):
