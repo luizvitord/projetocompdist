@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Repete somente a falha transitória identificada no download do Maven Wrapper.
+# Repete somente falhas conhecidas de download do Maven Wrapper ou HTTP 429 do Central.
 # Não usar para testes: erros de compilação e outras falhas saem imediatamente.
 set -euo pipefail
 if [ "$#" -eq 0 ]; then
@@ -14,9 +14,12 @@ for attempt in 1 2 3; do
   else
     status=${PIPESTATUS[0]}
   fi
-  if [ "$attempt" -eq 3 ] || ! grep -Fq 'wget: Failed to fetch https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/' "$log"; then
+  if [ "$attempt" -eq 3 ] || ! {
+    grep -Fq 'wget: Failed to fetch https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/' "$log" ||
+    grep -Eq 'Could not transfer artifact.*\(https://repo\.maven\.apache\.org/maven2/?\).*status code: 429([,[:space:]]|$)' "$log"
+  }; then
     exit "$status"
   fi
-  printf 'Download do Maven Wrapper falhou; nova tentativa %s/3.\n' "$((attempt + 1))" >&2
+  printf 'Download do Maven falhou; nova tentativa %s/3.\n' "$((attempt + 1))" >&2
   sleep "$((attempt * 5))"
 done

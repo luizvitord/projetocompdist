@@ -190,6 +190,15 @@ counter.write_text(str(count))
 if count <= int(os.environ['FAILURES']):
     if os.environ['MODE'] == 'download':
         print('wget: Failed to fetch https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz')
+    elif os.environ['MODE'] == 'maven429':
+        print('[ERROR] Could not transfer artifact org.springframework.boot:spring-boot-starter-parent:pom:4.1.1 from/to central (https://repo.maven.apache.org/maven2): status code: 429, reason phrase: Too Many Requests (429)')
+    elif os.environ['MODE'] == 'other429':
+        print('[ERROR] Could not transfer artifact example:parent:pom:1 from/to other (https://repo.example.org/maven2): status code: 429, reason phrase: Too Many Requests (429)')
+    elif os.environ['MODE'] == 'separate429':
+        print('[ERROR] Could not transfer artifact example:parent:pom:1 from/to central (https://repo.maven.apache.org/maven2): status code: 404')
+        print('[ERROR] Another request failed: status code: 429')
+    elif os.environ['MODE'] == 'assertion':
+        print('AssertionError: https://repo.maven.apache.org/maven2 returned status code: 429')
     else:
         print('[ERROR] Compilation failure: incompatible types')
     sys.exit(42)
@@ -215,6 +224,28 @@ print('build concluido')
         result, attempts = self.run_retry('download', 5)
         self.assertEqual(42, result.returncode, result.stderr)
         self.assertEqual(3, attempts)
+
+    def test_maven_central_429_retries_and_then_succeeds(self):
+        result, attempts = self.run_retry('maven429', 2)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(3, attempts)
+
+    def test_persistent_maven_central_429_stops_after_three_attempts(self):
+        result, attempts = self.run_retry('maven429', 5)
+        self.assertEqual(42, result.returncode, result.stderr)
+        self.assertEqual(3, attempts)
+
+    def test_429_from_another_repository_is_never_retried(self):
+        result, attempts = self.run_retry('other429', 2)
+        self.assertEqual(42, result.returncode, result.stderr)
+        self.assertEqual(1, attempts)
+
+    def test_unrelated_lines_or_assertions_do_not_trigger_maven_retry(self):
+        for mode in ('separate429', 'assertion'):
+            with self.subTest(mode=mode):
+                result, attempts = self.run_retry(mode, 2)
+                self.assertEqual(42, result.returncode, result.stderr)
+                self.assertEqual(1, attempts)
 
     def test_compilation_failure_is_never_retried(self):
         result, attempts = self.run_retry('compile', 2)

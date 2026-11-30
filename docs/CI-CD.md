@@ -20,7 +20,11 @@ A `master` continua recebendo código por merge. Uma falha de teste impede a pub
 - Testes Python de configuração/implantação (`scripts/tests`, `infra/aws/tests` e `infra/azure/tests`), teste PowerShell da sincronização da réplica E2E, validação de Docker Compose e renderização Kustomize dos overlays Minikube e `aws` (compartilhado por Azure/AWS). A preparação exige que o evento Kafka esperado tenha sido aplicado antes de usar a oferta da disciplina, mantendo o prazo de 20 segundos.
 - E2E completo no Docker Compose do runner, incluindo Kafka, notificações, WebSocket, recuperação de senha, monitoramento e seções que desligam/religam serviços. Cada execução usa um projeto Compose próprio e credenciais efêmeras. O `finally` do workflow remove os containers e volumes desse ambiente.
 
-O bootstrap do Maven tenta baixar a distribuição até três vezes. Nos builds Docker, `scripts/ci/retry-wrapper-download.sh` permite até três tentativas somente para a falha conhecida desse download. Erros de compilação e suítes de testes não são repetidos automaticamente.
+O bootstrap do Maven tenta baixar a distribuição até três vezes. Nos builds Docker, `scripts/ci/retry-wrapper-download.sh` permite até três tentativas para a falha conhecida desse download ou HTTP 429 na transferência de artefatos do Maven Central. O segundo caso exige, na mesma linha, `Could not transfer artifact`, a URL oficial `https://repo.maven.apache.org/maven2` e `status code: 429`. HTTP 429 de outros repositórios, erros de compilação e suítes de testes não são repetidos automaticamente.
+
+O build Docker do gateway usa Maven `3.9.16` já instalado na imagem oficial, a mesma versão
+do Wrapper local. Isso elimina o download adicional da distribuição que falhou nas três
+tentativas de uma execução; o estágio de execução da aplicação continua com Java 21 JRE.
 
 Os relatórios Java, frontend e E2E ficam nos **Artifacts** da execução por sete dias, inclusive em caso de falha. Os manifests renderizados e o `.env` não são artefatos, porque contêm valores privados. Os logs do E2E pertencem exclusivamente aos dados sintéticos desse ambiente descartável.
 

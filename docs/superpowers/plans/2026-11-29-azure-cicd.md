@@ -63,7 +63,7 @@ não houve falha de instalação da aplicação (Run Command Succeeded, exitCode
 O GET transitório agora tem tentativas limitadas, sem repetir PUT. A limpeza do recurso
 temporário aguarda ARM e não transforma execução bem-sucedida em falha de instalação.
 
-Validação local: 23 testes Azure, 28 do reconciliador/AWS e 24 de configuração/CI passaram.
+Validação local: 23 testes Azure, 28 do reconciliador/AWS e 28 de configuração/CI passaram.
 Bash/JSON, schemas ARM/Traefik e Caddy validate passaram; actionlint 1.7.12 e
 renderização Kustomize passaram. Revisão independente corrigiu stop após ARM parcial.
 
@@ -79,3 +79,8 @@ confirmou notificação REST + duas conexões WSS em 2,73 s; cadastro removido a
 
 Na observação prolongada, Grafana foi expulso por ultrapassar o emptyDir de 256 MiB.
 Limite ajustado para 1 GiB no manifesto; validar estabilidade após aplicar a release final.
+
+Falhas externas no CI: download do Wrapper esgotou as três tentativas no build do gateway;
+outro build recebeu HTTP 429 ao transferir dependências do Maven Central. Gateway passou
+a usar a imagem oficial Maven 3.9.16 (mesma versão do Wrapper). Retry limitado reconhece
+somente a transferência HTTP 429 do Central, sem repetir testes ou erros de compilação.
