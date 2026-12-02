@@ -90,6 +90,16 @@ def atomic_write(path, content, mode, owner, group):
         Path(temporary).unlink(missing_ok=True)
 
 
+def confirmed_commit(status):
+    commit = status.get('commit', '')
+    applied = status.get('status') == 'applied'
+    recovered = (status.get('status') == 'rolled_back' and status.get('rollback') == 'succeeded'
+                 and status.get('activeCommit') == commit)
+    if not (applied or recovered) or not re.fullmatch('[0-9a-f]{40}', commit):
+        raise ValueError('Confirme uma release aplicada ou recuperada antes de habilitar as interfaces.')
+    return commit
+
+
 def enable(public_url, deploy_source):
     main_content = caddyfile(public_url)
     env_path = Path('/etc/distrischool/deploy.env')
@@ -97,8 +107,7 @@ def enable(public_url, deploy_source):
     if settings.get('PUBLIC_URL', '').rstrip('/') != public_url.rstrip('/'):
         raise ValueError('PUBLIC_URL remota diverge do recurso Azure.')
     status = json.loads(Path('/var/lib/distrischool/status.json').read_text())
-    if status.get('status') != 'applied' or not re.fullmatch('[0-9a-f]{40}', status.get('commit', '')):
-        raise ValueError('Confirme uma release aplicada antes de habilitar as interfaces.')
+    confirmed_commit(status)
     spec = importlib.util.spec_from_file_location('configurar_env', '/opt/distrischool/configurar-env.py')
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
@@ -128,8 +137,7 @@ def enable(public_url, deploy_source):
             time.sleep(2)
         # Rele o commit depois de aguardar o timer, para nao voltar a uma versao anterior.
         status = json.loads(Path('/var/lib/distrischool/status.json').read_text())
-        if status.get('status') != 'applied' or not re.fullmatch('[0-9a-f]{40}', status.get('commit', '')):
-            raise ValueError('Ultimo deploy ainda nao esta aplicado.')
+        confirmed_commit(status)
         fragment.parent.mkdir(exist_ok=True)
         os.chmod(fragment.parent, 0o750)
         os.chown(fragment.parent, 0, grp.getgrnam('caddy').gr_gid)
@@ -151,7 +159,7 @@ def enable(public_url, deploy_source):
         print('Aplicando subpaths na release instalada; aguardando rollouts e smoke...', flush=True)
         run(['runuser', '-u', 'distrischool', '--', 'env', *[f'{key}={value}' for key, value in settings.items()],
              'PYTHONDONTWRITEBYTECODE=1', '/usr/bin/python3', '/opt/distrischool/deploy.py',
-             '--release-tag', 'deploy-' + status['commit']], timeout=2400)
+             '--release-tag', 'deploy-' + status['commit'], '--retry-failed'], timeout=2400)
         atomic_write(main, main_content, 0o644, 'root', 'root')
         reload_attempted = True
         print('Recarregando Caddy...', flush=True)

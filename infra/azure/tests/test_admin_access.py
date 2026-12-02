@@ -25,6 +25,18 @@ def module():
 
 
 class AdminRoutesTest(unittest.TestCase):
+    def test_confirmed_release_accepts_verified_rollback_but_not_failed_recovery(self):
+        app = module()
+        sha = 'a' * 40
+        self.assertEqual(app.confirmed_commit({'status': 'applied', 'commit': sha}), sha)
+        self.assertEqual(app.confirmed_commit({'status': 'rolled_back', 'commit': sha,
+                                             'activeCommit': sha, 'rollback': 'succeeded'}), sha)
+        for status in ({'status': 'rollback_failed', 'commit': sha},
+                       {'status': 'rolled_back', 'commit': sha, 'activeCommit': None},
+                       {'status': 'deploying', 'commit': sha}):
+            with self.subTest(status=status), self.assertRaises(ValueError):
+                app.confirmed_commit(status)
+
     def test_rejects_injected_upstream_or_hash(self):
         app = module()
         services = dict(grafana='10.43.0.2:3000', prometheus='10.43.0.3:9090', mailpit='10.43.0.4:8025')

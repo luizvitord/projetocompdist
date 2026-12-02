@@ -100,6 +100,10 @@ class FakeCluster:
             return 'kind: List\napiVersion: v1\nitems: []\n'
         if 'get' in args and 'secret' in args:
             return json.dumps(self.secret) if self.secret else ''
+        if 'create' in args and '--dry-run=client' in args:
+            return json.dumps({'apiVersion': 'v1', 'kind': 'ConfigMap',
+                               'metadata': {'name': 'fixture', 'namespace': 'distrischool'},
+                               'data': {'test': 'true'}})
         if 'apply' in args:
             self.applied.append(data)
         if 'rollout' in args and self.fail_rollout:

@@ -50,6 +50,12 @@ O usuário Linux `distrischool` precisa ler esses arquivos privados e escrever s
 
 O primeiro apply usa temporariamente a credencial administrativa do K3s e `--bootstrap`, pois cria o namespace. Os deploys seguintes usam o kubeconfig limitado e não aplicam objetos Namespace. A instalação das credenciais de automação e do timer é responsabilidade do bootstrap de infraestrutura.
 
+Atualizações do próprio `deploy.py` também exigem uma operação confiável no host. Publicar um PR,
+imagem ou bundle não substitui `/opt/distrischool/deploy.py`: o bundle só contém manifests.
+Na Azure, `install` instala esses arquivos; a operação existente `admin-access` também envia o
+reconciliador atualizado via Managed Run Command e reaplica o commit instalado, ao configurar os
+painéis. Veja o procedimento e o estado de ativação em [Azure](AZURE.md).
+
 Exemplo executado no servidor via Azure Managed Run Command ou AWS SSM, com os demais valores do ambiente já carregados pelo instalador:
 
 ```sh
@@ -72,18 +78,66 @@ sudo systemctl status distrischool-deploy.timer
 sudo journalctl -u distrischool-deploy.service --since today
 ```
 
-Uma release já aplicada com a mesma URL é um no-op depois de verificar o bundle e a consistência dos Secrets. Após o apply, o reconciliador espera os rollouts dos bancos, Kafka, serviços Java, frontend, Mailpit, Prometheus e Grafana. O smoke público confirma HTML, login e handshake WebSocket com STOMP CONNECT autenticado. Não cria alunos, notas ou outros dados de E2E.
+Uma release já aplicada é um no-op quando release, URL, configuração dos painéis e manifests renderizados coincidem com o checkpoint, após verificar o bundle e a consistência dos Secrets. Após o apply, o reconciliador espera os rollouts dos bancos, Kafka, serviços Java, frontend, Mailpit, Prometheus e Grafana, com um prazo compartilhado para as esperas. O smoke público confirma HTML, login e handshake WebSocket com STOMP CONNECT autenticado. Não cria alunos, notas ou outros dados de E2E.
 
 O smoke usa o administrador inicial existente. Caso essa credencial seja alterada, defina `SMOKE_EMAIL` e `SMOKE_PASSWORD` no `deploy.env` privado para uma conta válida. Senha e token não aparecem nos logs. Não passe senhas como argumentos de linha de comando.
 
-`/var/lib/distrischool/release.json` é atualizado atomicamente somente após rollout e smoke bem-sucedidos. `status.json` registra o resultado e o commit da tentativa. Uma falha mantém a última release bem-sucedida no estado, mas o cluster pode estar parcialmente atualizado; examine Pods/eventos antes de tentar novamente. A saída de erro do kubectl não é reproduzida no journal, pois pode conter patches de Secrets.
+O estado privado fica em `/var/lib/distrischool` (ou `STATE_DIR`):
 
-Para reaplicar uma release anterior, execute o mesmo CLI com `--release-tag deploy-<SHA anterior>`, com o ambiente carregado e a credencial limitada. Pare temporariamente o timer durante uma investigação/rollback, pois a próxima consulta `latest` aplicará novamente a versão promovida. O rollback abrange imagens e manifests; não reverte migrações Flyway nem dados de PostgreSQL/Kafka.
+| Arquivo | Função |
+|---|---|
+| `last-good.json` | Checkpoint da última release confirmada: identidade, manifests renderizados, URL e configuração dos painéis. **Contém Secrets**, é gravado atomicamente com modo `0600`; não imprimir, versionar ou publicar. |
+| `release.json` | Identidade da última release confirmada, atualizada após rollout e smoke bem-sucedidos. |
+| `pending.json` | Tentativa registrada antes do apply, necessária para recuperar uma execução interrompida. |
+| `rejected.json` | Commits em quarentena após uma tentativa falha, para impedir repetição automática pelo timer. |
+| `status.json` | Resultado, commit tentado e versão ativa quando confirmada; não contém os manifests privados. |
+| `last-attempt.json` | Falha anterior ao apply, preservando o status da versão que continua ativa. |
+
+Se apply, rollout ou smoke falhar após o início da tentativa, o reconciliador reaplica o
+checkpoint e repete rollout e smoke. Só registra `rolled_back` após essas verificações passarem;
+a execução ainda termina com erro para sinalizar que a atualização falhou. Se a recuperação
+também falhar, registra `rollback_failed`, mantém a tentativa pendente e impede novas versões
+até recuperar. Nesse caso, o último commit bem-sucedido no disco não comprova o estado do cluster.
+A saída de erro do kubectl não é reproduzida no journal, pois pode conter patches de Secrets.
+
+Após uma interrupção, a recuperação usa o checkpoint local antes de consultar o GitHub ou
+baixar uma nova release. Ainda exige acesso ao Kubernetes e à URL pública para as verificações.
+Na primeira implantação não existe versão anterior: uma falha é registrada com rollback
+indisponível e pode deixar recursos parcialmente aplicados. Em uma instalação legada com
+`release.json`, mas sem checkpoint, o reconciliador reconstrói a release anterior e verifica
+rollout e smoke antes de atualizar; se não conseguir, não inicia o apply da candidata.
+
+A quarentena é por commit: uma nova release pode avançar, mas repetir a rejeitada exige as duas
+opções explícitas, com o ambiente carregado e a credencial limitada:
+
+```sh
+python3 /opt/distrischool/deploy.py \
+  --release-tag deploy-0123456789abcdef0123456789abcdef01234567 --retry-failed
+```
+
+`--retry-failed` sem `--release-tag` é recusado. O sucesso remove a rejeição desse commit.
+A configuração que corresponde exatamente ao checkpoint saudável continua reconhecida como
+`unchanged`, mesmo se uma alteração de configuração do mesmo commit tiver falhado.
+O comando administrativo `admin-access` também aceita `rolled_back` verificado e pede
+retentativa explícita ao reconciliador quando reaplica a configuração dos painéis.
+Para escolher manualmente outra release,
+use `--release-tag deploy-<SHA anterior>`; pause o timer se quiser mantê-la enquanto `latest`
+aponta para uma versão diferente que não está em quarentena.
+
+Antes do apply de uma atualização, o reconciliador recusa mudanças em StatefulSets, PVCs,
+Secrets e no inventário de recursos, exceto ConfigMaps. Também protege os ConfigMaps referenciados
+pelos StatefulSets. Isso exige uma implantação planejada para alterações de armazenamento,
+credenciais ou topologia. Não faz prune: ConfigMaps gerados sem referência podem permanecer.
+
+O rollback restaura imagens e manifests; não desfaz SQL/Flyway, eventos Kafka ou escritas de
+dados. Migrations precisam ser compatíveis com a versão anterior. Falhas do cluster, dependências
+indisponíveis ou mudanças incompatíveis nos dados podem impedir a recuperação e resultar em
+`rollback_failed`; rollback automático não é garantia de disponibilidade total.
 
 ## Validação local sem criar recursos de nuvem
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s infra/aws/tests -p test_deploy.py
+PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s infra/aws/tests
 python3 scripts/configurar-env.py --output .env.teste --kubernetes-dir k8s/overlays/aws/.secrets
 kubectl kustomize k8s/overlays/aws > /tmp/distrischool-render.yaml
 ```

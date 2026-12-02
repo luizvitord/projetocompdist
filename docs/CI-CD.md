@@ -13,6 +13,12 @@ O workflow [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) valid
 
 A `master` continua recebendo código por merge. Uma falha de teste impede a publicação das imagens; uma falha de imagem impede a release. O manifesto final é liberado somente após todas as seis imagens estarem prontas e acessíveis sem autenticação. Enquanto isso, o cluster mantém a versão anterior.
 
+Depois da publicação, o reconciliador atualizado no host também trata falhas de implantação:
+se apply, rollout ou smoke falhar, reaplica a última release confirmada e verifica novamente
+rollout e smoke. O commit defeituoso fica em quarentena para o timer não repeti-lo. Essa proteção
+complementa os testes do CI e depende da instalação do novo reconciliador no host; um PR ou bundle
+não atualiza o executável sozinho. O procedimento e os limites estão em [Deploy da aplicação](DEPLOY-APP.md).
+
 ## Validações
 
 - Cinco jobs Maven com Java 21, Docker disponível e relatórios Surefire. O script `scripts/ci/verify_surefire.py` rejeita testes ignorados, relatórios ausentes e suítes Testcontainers que não executaram, inclusive as que herdam a configuração de PostgreSQL de uma classe base.
@@ -68,7 +74,12 @@ O repositório já é público. A visibilidade dos pacotes é uma configuração
 4. Verifique se a release contém os dois assets e se as seis imagens possuem digest.
 5. No cluster Azure ou AWS, confira o SHA aplicado e o resultado de rollout/smoke pelo procedimento de [deploy](DEPLOY-APP.md).
 
-Não execute `scripts/e2e.ps1` contra o ambiente público Azure/AWS: o teste cria dados e interrompe serviços deliberadamente. O pós-deploy usa somente o smoke do reconciliador. Rollback da aplicação é explícito e depende da compatibilidade das migrations; não desfazemos banco automaticamente.
+Não execute `scripts/e2e.ps1` contra o ambiente público Azure/AWS: o teste cria dados e interrompe serviços deliberadamente. O pós-deploy usa somente o smoke do reconciliador. O rollback automático só é confirmado como `rolled_back` após rollout e smoke da versão anterior passarem; falha na recuperação permanece como `rollback_failed` e bloqueia novas implantações. A primeira implantação não tem versão anterior para recuperar. SQL, eventos e dados não são revertidos, e migrations precisam preservar compatibilidade com a versão anterior.
+
+Para apresentar o fluxo: **o CI impede publicar uma release que falha nos testes; o deploy tenta
+restaurar e verificar a última versão confirmada se a atualização falhar**. Isso não garante
+recuperação em qualquer falha do cluster ou dos dados. A ativação dessa proteção na demonstração
+Azure ainda depende da instalação no host, conforme o estado registrado em [Azure](AZURE.md).
 
 Para reproduzir os testes dos helpers sem Docker:
 

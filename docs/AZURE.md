@@ -12,6 +12,11 @@ Grupo `distrischool-demo`, dois nós K3s Ready, 20 pods saudáveis e certificado
 A branch `feat/aws-cicd` continua separada da master; prévias publicadas pelo CI precisam
 ser instaladas explicitamente.
 
+**Atualização em 02/12/2026:** o rollback automático está implementado no reconciliador do
+repositório, mas ainda não foi ativado na demonstração Azure: o login pessoal foi renovado,
+e a instalação no host aguarda autorização explícita do operador. As evidências abaixo
+são da demonstração anterior; não comprovam uma nova validação remota de rollback.
+
 A instalação inicial usou a [release de prévia `37c4aef`](https://github.com/luizvitord/projetocompdist/releases/tag/deploy-37c4aef31cd4b7ae2c6f28d4a74a40809701cb6b),
 aprovada no [CI de push](https://github.com/luizvitord/projetocompdist/actions/runs/46333171546)
 e [CI do PR](https://github.com/luizvitord/projetocompdist/actions/runs/46333177374).
@@ -169,6 +174,15 @@ prévias, a consulta `latest` pode retornar 404; essa falha não desfaz a instal
 A atualização automática depende de uma release estável publicada pelo fluxo da master.
 A publicação do CI não inclui credenciais Azure. Veja [CI/CD](CI-CD.md) e [deploy, smoke e rollback](DEPLOY-APP.md).
 
+Com o reconciliador atualizado no host, uma falha de apply, rollout ou smoke dispara a restauração
+do checkpoint privado da última release confirmada, seguida de novo rollout e smoke. O commit
+falho fica em quarentena; interrupções são recuperadas antes da consulta ao GitHub. Se o próprio
+rollback falhar, `rollback_failed` mantém a recuperação pendente e impede novas versões. A
+primeira implantação não tem versão anterior. O mecanismo preserva imagens/manifests, mas não
+reverte SQL, eventos nem dados, e não garante recuperação diante de falha do cluster ou migrations
+incompatíveis. O checkpoint `last-good.json` contém Secrets, usa modo `0600` e não deve ser impresso
+ou compartilhado. Consulte os guardrails e a repetição explícita em [Deploy da aplicação](DEPLOY-APP.md).
+
 ## Operar e encerrar
 
 ### Abrir Grafana, Prometheus e Mailpit pelo domínio
@@ -203,6 +217,13 @@ O timer continua acompanhando as releases estáveis da master. `admin-access` at
 o código confiável do reconciliador via Run Command e reaplica o commit instalado;
 não depende de promover imagens da branch. Os bootstraps preservam essa configuração.
 Compose e Minikube mantêm seus acessos locais.
+
+Para instalar a atualização de rollback no ambiente existente, renove o login pessoal com o
+mesmo `AZURE_CONFIG_DIR`, tenant e assinatura, confira `check` e execute o `admin-access` acima
+a partir do checkout revisado que contém o novo reconciliador. Essa operação existente envia
+`deploy.py` por Run Command e reaplica a release instalada; o bundle publicado pelo CI não contém
+esse executável. Confirme o resultado do comando, os rollouts e o smoke antes de declarar a
+proteção ativa. Não provoque falhas no ambiente público para demonstrar rollback.
 
 O Caddy resolve os ClusterIPs na habilitação. Se um Service for excluído/recriado,
 repita `admin-access`. Em falha de validação/rollout, o comando preserva as rotas
