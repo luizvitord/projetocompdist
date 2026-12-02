@@ -28,6 +28,8 @@ não atualiza o executável sozinho. O procedimento e os limites estão em [Depl
 
 O bootstrap do Maven tenta baixar a distribuição até três vezes. Nos builds Docker, `scripts/ci/retry-wrapper-download.sh` permite até três tentativas para a falha conhecida desse download ou HTTP 429 na transferência de artefatos do Maven Central. O segundo caso exige, na mesma linha, `Could not transfer artifact`, a URL oficial `https://repo.maven.apache.org/maven2` e `status code: 429`. HTTP 429 de outros repositórios, erros de compilação e suítes de testes não são repetidos automaticamente.
 
+O login, o envio das imagens e a consulta anônima dos manifests no GHCR usam `scripts/ci/ghcr.sh`: até quatro tentativas, com intervalos de 10, 20 e 40 segundos, somente para EOF, interrupções/timeout de conexão ou HTTP 429/500/502/503/504. O token é reenviado por stdin em cada login, sem entrar nos argumentos. Falhas de autenticação, permissão, certificado ou referência inválida encerram a etapa imediatamente. Se a falha temporária persistir, o job continua reprovado e a release permanece bloqueada; o retry não ignora testes nem publica uma entrega incompleta.
+
 O build Docker do gateway usa Maven `3.9.16` já instalado na imagem oficial, a mesma versão
 do Wrapper local. Isso elimina o download adicional da distribuição que falhou nas três
 tentativas de uma execução; o estágio de execução da aplicação continua com Java 21 JRE.

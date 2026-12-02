@@ -198,14 +198,14 @@ jobs:
       - name: Autenticar no GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+        run: bash scripts/ci/ghcr.sh login
       - name: Construir e publicar imagem do commit
         env:
           SERVICE: ${{ matrix.service }}
         run: |
           image="$IMAGE_PREFIX/$SERVICE:$GITHUB_SHA"
           bash scripts/ci/retry-wrapper-download.sh docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "$image" "$SERVICE"
-          docker push "$image"
+          bash scripts/ci/ghcr.sh push "$image"
           export IMAGE_REF
           IMAGE_REF=$(docker image inspect "$image" --format '{{index .RepoDigests 0}}')
           mkdir -p digests
@@ -255,7 +255,7 @@ jobs:
           with tempfile.TemporaryDirectory() as config:
               env = dict(os.environ, DOCKER_CONFIG=config)
               for image in json.load(open('release/release.json'))['images'].values():
-                  subprocess.run(['docker', 'manifest', 'inspect', image], env=env, check=True, stdout=subprocess.DEVNULL)
+                  subprocess.run(['bash', 'scripts/ci/ghcr.sh', 'inspect', image], env=env, check=True, stdout=subprocess.DEVNULL)
           PY
       - name: Publicar assets e somente então liberar a release
         env:
