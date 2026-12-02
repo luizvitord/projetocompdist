@@ -12,10 +12,21 @@ Grupo `distrischool-demo`, dois nós K3s Ready, 20 pods saudáveis e certificado
 A branch `feat/aws-cicd` continua separada da master; prévias publicadas pelo CI precisam
 ser instaladas explicitamente.
 
-**Atualização em 02/12/2026:** o rollback automático está implementado no reconciliador do
-repositório, mas ainda não foi ativado na demonstração Azure: o login pessoal foi renovado,
-e a instalação no host aguarda autorização explícita do operador. As evidências abaixo
-são da demonstração anterior; não comprovam uma nova validação remota de rollback.
+**Atualização em 02/12/2026:** o reconciliador com rollback automático foi instalado e validado
+na demonstração Azure, mantendo a release `1e19934`. O checkpoint privado contém 57 recursos,
+tem modo `0600` e corresponde à versão ativa; não há tentativa pendente. A unidade do deploy
+foi executada novamente e retornou `unchanged`, com timer ativo, dois nós Ready e 20 pods prontos.
+O executável instalado corresponde ao código testado no commit `a0cd350`.
+
+Na validação pública passaram portal, login e WebSocket escolar, HTML/assets dos três painéis,
+login/dashboard/datasource do Grafana, 10/10 alvos Prometheus, API do Mailpit e WebSockets dos
+painéis. O fluxo de recuperação de senha também entregou o e-mail no Mailpit e confirmou o
+login após redefinição; a credencial do smoke está no `deploy.env` privado.
+
+Falhas deliberadas foram testadas em K3s descartável: imagem inválida e smoke HTTP reprovado
+restauraram a versão anterior, e o commit rejeitado não foi reaplicado. Não foram provocadas
+falhas no ambiente público. Resultados do CI e publicação estão nos checks do
+[PR #8](https://github.com/luizvitord/projetocompdist/pull/8).
 
 A instalação inicial usou a [release de prévia `37c4aef`](https://github.com/luizvitord/projetocompdist/releases/tag/deploy-37c4aef31cd4b7ae2c6f28d4a74a40809701cb6b),
 aprovada no [CI de push](https://github.com/luizvitord/projetocompdist/actions/runs/46333171546)

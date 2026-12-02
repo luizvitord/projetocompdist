@@ -65,7 +65,7 @@ KUBECONFIG=/etc/rancher/k3s/k3s.yaml python3 /opt/distrischool/deploy.py \
 
 `ENV_FILE` deve existir e ser válido antes de qualquer criação de recurso. O reconciliador reutiliza o helper instalado para preparar os seis arquivos privados do SecretGenerator em um diretório temporário. Os nomes dos Secrets são estáveis. Se um Secret existente divergir do arquivo privado, o deploy falha antes de alterar os recursos; não rotaciona senha de banco ou JWT silenciosamente.
 
-A URL pública substitui `FRONTEND_URL` do serviço de usuários (links de redefinição de senha) e `FRONTEND_ORIGIN` do gateway (CORS). `/ws` continua autenticado pelo JWT no frame STOMP CONNECT. Mailpit, Prometheus e Grafana permanecem internos, acessíveis administrativamente por túnel/port-forward.
+A URL pública substitui `FRONTEND_URL` do serviço de usuários (links de redefinição de senha) e `FRONTEND_ORIGIN` do gateway (CORS). `/ws` continua autenticado pelo JWT no frame STOMP CONNECT. Os Services de Mailpit, Prometheus e Grafana permanecem internos; na demonstração Azure, o Caddy publica `/mailpit/`, `/prometheus/` e `/grafana/` com autenticação administrativa. Túnel/port-forward continua sendo uma alternativa.
 
 ## Atualização, consulta e rollback
 

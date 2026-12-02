@@ -78,8 +78,8 @@ Não execute `scripts/e2e.ps1` contra o ambiente público Azure/AWS: o teste cri
 
 Para apresentar o fluxo: **o CI impede publicar uma release que falha nos testes; o deploy tenta
 restaurar e verificar a última versão confirmada se a atualização falhar**. Isso não garante
-recuperação em qualquer falha do cluster ou dos dados. A ativação dessa proteção na demonstração
-Azure ainda depende da instalação no host, conforme o estado registrado em [Azure](AZURE.md).
+recuperação em qualquer falha do cluster ou dos dados. Essa proteção foi instalada na demonstração
+Azure em 02/12/2026, com checkpoint, timer e smoke verificados conforme [Azure](AZURE.md).
 
 Para reproduzir os testes dos helpers sem Docker:
 

@@ -30,7 +30,14 @@ rollback; migração do estado sem checkpoint. Cobrir cada um nos testes de regr
 
 ## Etapa 2 — publicação e ativação
 
-- [ ] Publicar a branch autorizada e atualizar/abrir PR sem merge; conferir CI.
-- [ ] Instalar código confiável na VM com autenticação renovada e trial verificado,
+- [x] Publicar a branch autorizada e atualizar o PR #8 sem merge. Os checks do PR
+  registram o resultado atualizado do CI, incluindo eventual repetição por falha externa de download.
+- [x] Instalar código confiável na VM com autenticação renovada e trial verificado,
   sem trocar imagens por uma prévia nem provocar falha no serviço público.
-- [ ] Confirmar checkpoint, timer, release ativa e smoke; relatar qualquer bloqueio.
+- [x] Confirmar checkpoint, timer, release ativa e smoke; relatar qualquer bloqueio.
+
+Validação em 02/12/2026: 105 testes locais, recuperação de falhas em K3s descartável,
+57 recursos no checkpoint da Azure, dois nós e 20 pods prontos, timer ativo e release
+`1e19934` reconhecida como `unchanged`. O HTTP 401 inicial do smoke foi diagnosticado
+como senha divergente e corrigido com redefinição explicitamente autorizada pelo operador,
+sem mudar o código da aplicação. Smoke público, painéis e 10 alvos Prometheus passaram.
