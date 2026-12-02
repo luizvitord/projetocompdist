@@ -13,6 +13,12 @@ O workflow [`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml) valid
 
 A `master` continua recebendo código por merge. Uma falha de teste impede a publicação das imagens; uma falha de imagem impede a release. O manifesto final é liberado somente após todas as seis imagens estarem prontas e acessíveis sem autenticação. Enquanto isso, o cluster mantém a versão anterior.
 
+Depois da publicação, o reconciliador atualizado no host também trata falhas de implantação:
+se apply, rollout ou smoke falhar, reaplica a última release confirmada e verifica novamente
+rollout e smoke. O commit defeituoso fica em quarentena para o timer não repeti-lo. Essa proteção
+complementa os testes do CI e depende da instalação do novo reconciliador no host; um PR ou bundle
+não atualiza o executável sozinho. O procedimento e os limites estão em [Deploy da aplicação](DEPLOY-APP.md).
+
 ## Validações
 
 - Cinco jobs Maven com Java 21, Docker disponível e relatórios Surefire. O script `scripts/ci/verify_surefire.py` rejeita testes ignorados, relatórios ausentes e suítes Testcontainers que não executaram, inclusive as que herdam a configuração de PostgreSQL de uma classe base.
@@ -21,6 +27,8 @@ A `master` continua recebendo código por merge. Uma falha de teste impede a pub
 - E2E completo no Docker Compose do runner, incluindo Kafka, notificações, WebSocket, recuperação de senha, monitoramento e seções que desligam/religam serviços. Cada execução usa um projeto Compose próprio e credenciais efêmeras. O `finally` do workflow remove os containers e volumes desse ambiente.
 
 O bootstrap do Maven tenta baixar a distribuição até três vezes. Nos builds Docker, `scripts/ci/retry-wrapper-download.sh` permite até três tentativas para a falha conhecida desse download ou HTTP 429 na transferência de artefatos do Maven Central. O segundo caso exige, na mesma linha, `Could not transfer artifact`, a URL oficial `https://repo.maven.apache.org/maven2` e `status code: 429`. HTTP 429 de outros repositórios, erros de compilação e suítes de testes não são repetidos automaticamente.
+
+O login, o envio das imagens e a consulta anônima dos manifests no GHCR usam `scripts/ci/ghcr.sh`: até quatro tentativas, com intervalos de 10, 20 e 40 segundos, somente para EOF, interrupções/timeout de conexão ou HTTP 429/500/502/503/504. O token é reenviado por stdin em cada login, sem entrar nos argumentos. Falhas de autenticação, permissão, certificado ou referência inválida encerram a etapa imediatamente. Se a falha temporária persistir, o job continua reprovado e a release permanece bloqueada; o retry não ignora testes nem publica uma entrega incompleta.
 
 O build Docker do gateway usa Maven `3.9.16` já instalado na imagem oficial, a mesma versão
 do Wrapper local. Isso elimina o download adicional da distribuição que falhou nas três
@@ -68,7 +76,12 @@ O repositório já é público. A visibilidade dos pacotes é uma configuração
 4. Verifique se a release contém os dois assets e se as seis imagens possuem digest.
 5. No cluster Azure ou AWS, confira o SHA aplicado e o resultado de rollout/smoke pelo procedimento de [deploy](DEPLOY-APP.md).
 
-Não execute `scripts/e2e.ps1` contra o ambiente público Azure/AWS: o teste cria dados e interrompe serviços deliberadamente. O pós-deploy usa somente o smoke do reconciliador. Rollback da aplicação é explícito e depende da compatibilidade das migrations; não desfazemos banco automaticamente.
+Não execute `scripts/e2e.ps1` contra o ambiente público Azure/AWS: o teste cria dados e interrompe serviços deliberadamente. O pós-deploy usa somente o smoke do reconciliador. O rollback automático só é confirmado como `rolled_back` após rollout e smoke da versão anterior passarem; falha na recuperação permanece como `rollback_failed` e bloqueia novas implantações. A primeira implantação não tem versão anterior para recuperar. SQL, eventos e dados não são revertidos, e migrations precisam preservar compatibilidade com a versão anterior.
+
+Para apresentar o fluxo: **o CI impede publicar uma release que falha nos testes; o deploy tenta
+restaurar e verificar a última versão confirmada se a atualização falhar**. Isso não garante
+recuperação em qualquer falha do cluster ou dos dados. Essa proteção foi instalada na demonstração
+Azure em 02/12/2026, com checkpoint, timer e smoke verificados conforme [Azure](AZURE.md).
 
 Para reproduzir os testes dos helpers sem Docker:
 

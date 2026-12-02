@@ -5,6 +5,11 @@ esses endpoints a cada 5 s, avalia as regras de alerta e o Grafana mostra o dash
 **DistriSchool — Visão geral**. O rótulo que identifica o serviço (`servico`) é acrescentado pelo
 Prometheus na coleta, não pela aplicação.
 
+Na Azure, `admin-access` publica os painéis no domínio da aplicação: `/grafana/` e
+`/prometheus/`, com usuário `admin` e senha `GRAFANA_ADMIN_PASSWORD` do `.env.azure`
+privado. Não é preciso executar Minikube ou port-forward. O Mailpit também fica em
+`/mailpit/`. [Habilitação e detalhes](AZURE.md#abrir-grafana-prometheus-e-mailpit-pelo-domínio).
+
 ## Acesso (Docker Compose)
 
 | | Endereço | Observação |

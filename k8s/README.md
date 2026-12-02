@@ -67,7 +67,9 @@ aplica o mesmo overlay com os digests e a URL pública da release.
 
 Veja [Azure](../docs/AZURE.md), [AWS](../docs/AWS.md) e o
 [protocolo de implantação](../docs/DEPLOY-APP.md); não aplique seus digests placeholder diretamente.
-K3s nas VMs Azure não é AKS. O deploy Azure real ainda depende da validação da conta e do ambiente.
+K3s nas VMs Azure não é AKS. Na demo Azure, o comando `admin-access` habilita `/grafana/`,
+`/prometheus/` e `/mailpit/` no HTTPS existente com autenticação no Caddy. Os Services continuam
+internos, sem novo Ingress. Veja [habilitação e credencial](../docs/AZURE.md#abrir-grafana-prometheus-e-mailpit-pelo-domínio).
 
 ## Subindo no minikube
 

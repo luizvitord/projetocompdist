@@ -39,6 +39,7 @@ class Config:
     public_url: str
     env_file: Path
     state_dir: Path
+    admin_interfaces: bool = False
 
 
 def validate_release(manifest, repository, tag):
@@ -152,9 +153,13 @@ def deployment_lock(directory):
 
 
 def kubectl(args, data=None):
+    timeout = 120
+    if 'rollout' in args:
+        timeout = min(660, next((int(arg.removeprefix('--timeout=').removesuffix('s')) + 15
+                                for arg in args if re.fullmatch(r'--timeout=\d+s', arg)), 660))
     try:
         result = subprocess.run(['kubectl', *args], input=data, text=True,
-                                capture_output=True, check=False, timeout=1200)
+                                capture_output=True, check=False, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise DeployError('kubectl indisponível ou tempo limite excedido.') from error
     if result.returncode:
@@ -180,7 +185,7 @@ def check_existing_secrets(values, run):
                 raise DeployError('Resposta inválida ao conferir Secrets existentes.') from error
 
 
-def prepare_overlay(directory, values, manifest, public_url):
+def prepare_overlay(directory, values, manifest, public_url, admin_interfaces=False):
     overlay = directory / 'k8s/overlays/aws'
     env_helper().write_kubernetes(overlay / '.secrets', values)
     # Kustomization pai aplica apenas dados validados; não precisa de parser YAML/dependências pip.
@@ -197,46 +202,266 @@ def prepare_overlay(directory, values, manifest, public_url):
              'literals': ['FRONTEND_ORIGIN=' + public_url]},
         ],
     }
+    if admin_interfaces:
+        # Configuração confiável do host: persiste mesmo ao aplicar bundles anteriores.
+        # Não cria Ingress; o Caddy autentica os caminhos antes de acessar os Services.
+        grafana = {
+            'name': 'grafana',
+            'env': [
+                {'name': 'GF_SERVER_ROOT_URL', 'value': public_url + '/grafana/'},
+                {'name': 'GF_SERVER_SERVE_FROM_SUB_PATH', 'value': 'true'},
+            ],
+            **{probe: {'httpGet': {'path': '/grafana/api/health'}}
+               for probe in ('startupProbe', 'readinessProbe', 'livenessProbe')},
+        }
+        mailpit = {
+            'name': 'mailpit',
+            'env': [{'name': 'MP_WEBROOT', 'value': '/mailpit/'}],
+            'readinessProbe': {'httpGet': {'path': '/mailpit/readyz'}},
+            'livenessProbe': {'httpGet': {'path': '/mailpit/livez'}},
+        }
+        document['patches'] = [
+            {'patch': json.dumps({
+                'apiVersion': 'apps/v1', 'kind': 'Deployment',
+                'metadata': {'name': container['name'], 'namespace': NAMESPACE},
+                'spec': {'template': {'spec': {'containers': [container]}}},
+            })} for container in (grafana, mailpit)
+        ]
+        document['patches'].append({
+            'target': {'group': 'apps', 'version': 'v1', 'kind': 'Deployment', 'name': 'prometheus'},
+            'patch': json.dumps([
+                {'op': 'add', 'path': '/spec/template/spec/containers/0/args/-', 'value': value}
+                for value in ('--web.external-url=/prometheus/', '--web.route-prefix=/')
+            ]),
+        })
     (wrapper / 'kustomization.yaml').write_text(json.dumps(document), encoding='utf-8')
     return wrapper
 
 
-def reconcile(manifest, payload, config, run=kubectl, smoke=None, bootstrap=False):
+def read_state(path, default=None):
+    if not path.exists():
+        return default
+    try:
+        value = json.loads(path.read_text())
+        if not isinstance(value, dict):
+            raise ValueError()
+        return value
+    except (OSError, ValueError) as error:
+        raise DeployError('Estado local inválido; implantação interrompida antes de alterar o cluster.') from error
+
+
+def resource_index(document):
+    try:
+        if document['kind'] != 'List' or not isinstance(document['items'], list) or not document['items']:
+            raise ValueError()
+        result = {}
+        for item in document['items']:
+            metadata = item['metadata']
+            identity = (item['apiVersion'], item['kind'], metadata['namespace'], metadata['name'])
+            if identity[2] != NAMESPACE or identity in result or not all(isinstance(part, str) and part for part in identity):
+                raise ValueError()
+            result[identity] = item
+        return result
+    except (KeyError, TypeError, ValueError) as error:
+        raise DeployError('Inventário de recursos inválido ou fora do namespace da aplicação.') from error
+
+
+def render_release(manifest, payload, config, values, run):
+    with tempfile.TemporaryDirectory() as work:
+        directory = Path(work)
+        extract_bundle(payload, directory, manifest['bundle']['sha256'])
+        overlay = prepare_overlay(directory, values, manifest, config.public_url.rstrip('/'), config.admin_interfaces)
+        rendered = run(['kustomize', str(overlay)])
+        if not rendered.strip():
+            raise DeployError('Renderização vazia.')
+        # kubectl converte YAML em JSON sem nova dependência Python nem mutação no cluster.
+        try:
+            output = run(['create', '--dry-run=client', '--validate=false', '-f', '-', '-o', 'json'], rendered).strip()
+            # Para vários documentos YAML, kubectl imprime objetos JSON consecutivos, sem um array.
+            items = []
+            decoder = json.JSONDecoder()
+            while output:
+                item, end = decoder.raw_decode(output)
+                items.extend(item['items'] if item.get('kind') == 'List' else [item])
+                output = output[end:].lstrip()
+            document = {'apiVersion': 'v1', 'kind': 'List', 'items': items}
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise DeployError('Renderização não retornou JSON válido.') from error
+        resource_index(document)
+        return document
+
+
+def verify_rollouts(run):
+    # Um prazo para o conjunto, deixando tempo para o rollback dentro da unidade systemd.
+    deadline = time.monotonic() + 600
+    workloads = [('statefulset', name) for name in (
+        'postgres-administrativa', 'postgres-escolar', 'postgres-usuarios', 'postgres-notificacao', 'kafka')]
+    workloads += [('deployment', name) for name in (*SERVICES, 'mailpit', 'prometheus', 'grafana')]
+    for kind, name in workloads:
+        remaining = int(deadline - time.monotonic())
+        if remaining <= 0:
+            raise DeployError('Prazo total do rollout excedido.')
+        run(['-n', NAMESPACE, 'rollout', 'status', kind + '/' + name, '--timeout=' + str(remaining) + 's'])
+
+
+def validate_recoverable(previous, candidate):
+    before, after = resource_index(previous), resource_index(candidate)
+    # ConfigMaps com hash novo podem ficar sem referência depois do rollback; não executam código.
+    inventory = lambda index: {key for key in index if key[1] != 'ConfigMap'}
+    if inventory(before) != inventory(after):
+        raise DeployError('Mudança de inventário exige implantação planejada; versão atual preservada.')
+    for identity, old in before.items():
+        if identity[1] in ('StatefulSet', 'PersistentVolumeClaim', 'Secret') and after.get(identity) != old:
+            raise DeployError('Mudança de dados, armazenamento ou credenciais não permite rollback automático seguro.')
+        if identity[1] == 'StatefulSet':
+            # Também protege ConfigMaps consumidos por StatefulSets sem mudar o template.
+            template = old.get('spec', {}).get('template', {}).get('spec', {})
+            references = [volume.get('configMap', {}).get('name') for volume in template.get('volumes', [])]
+            for container in template.get('containers', []) + template.get('initContainers', []):
+                references += [entry.get('configMapRef', {}).get('name') for entry in container.get('envFrom', [])]
+                references += [entry.get('valueFrom', {}).get('configMapKeyRef', {}).get('name') for entry in container.get('env', [])]
+            for name in filter(None, references):
+                key = ('v1', 'ConfigMap', NAMESPACE, name)
+                if before.get(key) != after.get(key):
+                    raise DeployError('Configuração de StatefulSet mudou; versão atual preservada.')
+
+
+def checkpoint(config):
+    good = read_state(config.state_dir / 'last-good.json')
+    if good is not None:
+        try:
+            validate_release(good['manifest'], config.repository, 'deploy-' + good['manifest']['commit'])
+            resource_index(good['resources'])
+            if (not isinstance(good['publicUrl'], str) or not good['publicUrl'].startswith('https://') or
+                    type(good['adminInterfaces']) is not bool):
+                raise ValueError()
+        except (KeyError, TypeError, ValueError) as error:
+            raise DeployError('Checkpoint local inválido; nenhuma implantação iniciada.') from error
+    return good
+
+
+def confirm_state(config, good):
+    rejected = read_state(config.state_dir / 'rejected.json', {})
+    if good['manifest']['commit'] in rejected:
+        rejected.pop(good['manifest']['commit'])
+        private_json(config.state_dir / 'rejected.json', rejected)
+    private_json(config.state_dir / 'release.json', good['manifest'])
+    private_json(config.state_dir / 'status.json', {
+        'status': 'applied', 'commit': good['manifest']['commit'], 'activeCommit': good['manifest']['commit'],
+        'publicUrl': good['publicUrl'], 'adminInterfaces': good['adminInterfaces'], 'time': int(time.time())})
+
+
+def recover_pending(config, run=kubectl, smoke=None):
+    pending_path = config.state_dir / 'pending.json'
+    pending = read_state(pending_path)
+    if pending is None:
+        return
+    good = checkpoint(config)
+    if good and good.get('attemptId') == pending['attemptId']:
+        # O smoke já passou e o checkpoint foi confirmado antes de uma interrupção na escrita do status.
+        confirm_state(config, good)
+        pending_path.unlink()
+        return 'confirmed'
+    rejected = read_state(config.state_dir / 'rejected.json', {})
+    rejected[pending['commit']] = {'time': int(time.time())}
+    status = {'status': 'failed', 'commit': pending['commit'], 'attemptedCommit': pending['commit'],
+              'activeCommit': None, 'rollback': 'unavailable', 'time': int(time.time())}
+    if good is None:
+        private_json(config.state_dir / 'rejected.json', rejected)
+        private_json(config.state_dir / 'status.json', status)
+        pending_path.unlink()
+        raise DeployError('Primeira implantação falhou; não existe versão anterior para recuperar.')
+    try:
+        run(['-n', NAMESPACE, 'apply', '-f', '-'], json.dumps(good['resources']))
+        verify_rollouts(run)
+        (smoke or smoke_test)(good['publicUrl'])
+    except Exception as error:
+        status.update(status='rollback_failed', rollback='failed', lastSuccessfulCommit=good['manifest']['commit'])
+        private_json(config.state_dir / 'status.json', status)
+        raise DeployError('Deploy e rollback falharam; recuperação pendente, consulte o cluster.') from error
+    status.update(status='rolled_back', commit=good['manifest']['commit'], activeCommit=good['manifest']['commit'],
+                  rollback='succeeded', publicUrl=good['publicUrl'], adminInterfaces=good['adminInterfaces'])
+    # pending impede novas instalações se o disco falhar; tentar recuperar não depende de uma escrita prévia.
+    private_json(config.state_dir / 'rejected.json', rejected)
+    private_json(config.state_dir / 'release.json', good['manifest'])
+    private_json(config.state_dir / 'status.json', status)
+    pending_path.unlink()
+    return 'rolled_back'
+
+
+def legacy_checkpoint(config, manifest, payload, values, run, smoke):
+    previous = read_state(config.state_dir / 'release.json')
+    if previous is None:
+        return None
+    status = read_state(config.state_dir / 'status.json', {})
+    if status.get('status') != 'applied' or status.get('commit') != previous.get('commit'):
+        raise DeployError('Estado legado não confirmado; valide a versão instalada antes de atualizar.')
+    validate_release(previous, config.repository, 'deploy-' + previous['commit'])
+    old_config = Config(config.repository, status.get('publicUrl', config.public_url), config.env_file,
+                        config.state_dir, status.get('adminInterfaces', False))
+    old_payload = payload if previous == manifest else download(previous['bundle']['url'], MAX_BUNDLE)
+    resources = render_release(previous, old_payload, old_config, values, run)
+    verify_rollouts(run)
+    smoke(old_config.public_url)
+    good = {'manifest': previous, 'resources': resources, 'publicUrl': old_config.public_url,
+            'adminInterfaces': old_config.admin_interfaces}
+    private_json(config.state_dir / 'last-good.json', good)
+    return good
+
+
+def reconcile(manifest, payload, config, run=kubectl, smoke=None, bootstrap=False, retry_failed=False):
     validate_release(manifest, config.repository, 'deploy-' + str(manifest.get('commit', '')))
     parsed_url = urlsplit(config.public_url)
     if (parsed_url.scheme != 'https' or not parsed_url.hostname or parsed_url.username or
             parsed_url.password or parsed_url.path not in ('', '/') or parsed_url.query or parsed_url.fragment):
         raise DeployError('PUBLIC_URL deve ser a origem pública HTTPS.')
-    values = read_environment(config.env_file)  # Antes de qualquer mutação, inclusive namespace.
     config.state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    previous = config.state_dir / 'release.json'
+    smoke = smoke or smoke_test
+    recover_pending(config, run, smoke)
+    values = read_environment(config.env_file)
+    good = checkpoint(config)
+    rejected = read_state(config.state_dir / 'rejected.json', {})
+    pending_path = config.state_dir / 'pending.json'
     try:
-        with tempfile.TemporaryDirectory(prefix='release-', dir=config.state_dir) as work:
-            extract_bundle(payload, Path(work), manifest['bundle']['sha256'])
-            check_existing_secrets(values, run)
-            status_file = config.state_dir / 'status.json'
-            status = json.loads(status_file.read_text()) if status_file.exists() else {}
-            if (previous.is_file() and json.loads(previous.read_text()) == manifest and
-                    status.get('status') == 'applied' and status.get('publicUrl') == config.public_url.rstrip('/')):
+        check_existing_secrets(values, run)
+        resources = render_release(manifest, payload, config, values, run)
+        if good is None:
+            good = legacy_checkpoint(config, manifest, payload, values, run, smoke)
+        if good:
+            validate_recoverable(good['resources'], resources)
+            if (good['manifest'] == manifest and good['publicUrl'] == config.public_url.rstrip('/') and
+                    good['adminInterfaces'] == config.admin_interfaces and good['resources'] == resources):
                 return 'unchanged'
-            overlay = prepare_overlay(Path(work), values, manifest, config.public_url.rstrip('/'))
-            rendered = run(['kustomize', str(overlay)])
-            if not rendered.strip():
-                raise DeployError('Renderização vazia.')
-            if bootstrap:
-                run(['apply', '-f', '-'], json.dumps({'apiVersion': 'v1', 'kind': 'Namespace',
-                                                   'metadata': {'name': NAMESPACE}}))
-            run(['-n', NAMESPACE, 'apply', '-f', '-'], rendered)
-            for name in ('postgres-administrativa', 'postgres-escolar', 'postgres-usuarios', 'postgres-notificacao', 'kafka'):
-                run(['-n', NAMESPACE, 'rollout', 'status', 'statefulset/' + name, '--timeout=600s'])
-            for name in (*SERVICES, 'mailpit', 'prometheus', 'grafana'):
-                run(['-n', NAMESPACE, 'rollout', 'status', 'deployment/' + name, '--timeout=600s'])
-            (smoke or smoke_test)(config.public_url.rstrip('/'))
-            private_json(previous, manifest)
-            private_json(config.state_dir / 'status.json', {'status': 'applied', 'commit': manifest['commit'], 'publicUrl': config.public_url.rstrip('/'), 'time': int(time.time())})
-            return 'applied'
-    except Exception:
-        private_json(config.state_dir / 'status.json', {'status': 'failed', 'commit': manifest['commit'], 'time': int(time.time())})
+        if manifest['commit'] in rejected and not retry_failed:
+            raise DeployError('Release rejeitada anteriormente; aguardando novo commit ou repetição explícita.')
+        attempt = {'commit': manifest['commit'], 'attemptId': os.urandom(16).hex(), 'time': int(time.time())}
+        private_json(pending_path, attempt)
+        private_json(config.state_dir / 'status.json', {'status': 'deploying', **attempt,
+                     'activeCommit': good['manifest']['commit'] if good else None})
+        if bootstrap:
+            run(['apply', '-f', '-'], json.dumps({'apiVersion': 'v1', 'kind': 'Namespace',
+                                               'metadata': {'name': NAMESPACE}}))
+        run(['-n', NAMESPACE, 'apply', '-f', '-'], json.dumps(resources))
+        verify_rollouts(run)
+        smoke(config.public_url.rstrip('/'))
+        new_good = {'manifest': manifest, 'resources': resources, 'publicUrl': config.public_url.rstrip('/'),
+                    'adminInterfaces': config.admin_interfaces, 'attemptId': attempt['attemptId']}
+        private_json(config.state_dir / 'last-good.json', new_good)
+        confirm_state(config, new_good)
+        pending_path.unlink()
+        return 'applied'
+    except Exception as error:
+        if pending_path.exists():
+            if recover_pending(config, run, smoke) == 'confirmed':
+                return 'applied'
+            raise DeployError('Atualização falhou; versão anterior recuperada e release rejeitada.') from error
+        failure = {
+            'status': 'failed', 'commit': manifest['commit'], 'attemptedCommit': manifest['commit'],
+            'activeCommit': good['manifest']['commit'] if good else None, 'time': int(time.time())}
+        # Uma pré-validação recusada não invalida a confirmação do cluster ainda intacto.
+        private_json(config.state_dir / 'last-attempt.json', failure)
+        if not (config.state_dir / 'status.json').exists():
+            private_json(config.state_dir / 'status.json', failure)
         raise
 
 
@@ -372,17 +597,25 @@ def main():
     parser.add_argument('--env-file', type=Path, default=Path(os.environ.get('ENV_FILE', '/etc/distrischool/app.env')))
     parser.add_argument('--state-dir', type=Path, default=Path(os.environ.get('STATE_DIR', '/var/lib/distrischool')))
     parser.add_argument('--release-tag', help='Permite prerelease explícita; sem isso usa latest estável.')
+    parser.add_argument('--retry-failed', action='store_true', help='Repete uma release rejeitada; exige --release-tag.')
     parser.add_argument('--bootstrap', action='store_true', help='Cria namespace usando credencial administrativa inicial.')
+    parser.add_argument('--admin-interfaces', action='store_true',
+                        default=os.environ.get('ADMIN_INTERFACES', '').lower() == 'true',
+                        help='Configura subpaths internos para acesso administrativo autenticado pelo Caddy.')
     args = parser.parse_args()
     if not args.public_url:
         parser.error('PUBLIC_URL ou --public-url é obrigatório.')
+    if args.retry_failed and not args.release_tag:
+        parser.error('--retry-failed exige --release-tag explícita.')
     os.umask(0o077)
-    config = Config(args.repository, args.public_url, args.env_file, args.state_dir)
+    config = Config(args.repository, args.public_url, args.env_file, args.state_dir, args.admin_interfaces)
     try:
-        read_environment(config.env_file)
         with deployment_lock(config.state_dir):
+            # Recuperação offline precede a consulta ao GitHub, inclusive após reinício do host.
+            recover_pending(config)
+            read_environment(config.env_file)
             manifest, payload = fetch_release(config.repository, args.release_tag)
-            result = reconcile(manifest, payload, config, bootstrap=args.bootstrap)
+            result = reconcile(manifest, payload, config, bootstrap=args.bootstrap, retry_failed=args.retry_failed)
         print(f'Release {manifest["commit"]}: {result}.')
         return 0
     except DeployError as error:

@@ -119,7 +119,10 @@ YAML
   install -d -m 755 /etc/caddy
   cat > /etc/caddy/Caddyfile <<EOF
 $PUBLIC_HOST {
-	reverse_proxy 10.70.1.4:30880
+	import /etc/caddy/admin-routes/*.caddy
+	handle {
+		reverse_proxy 10.70.1.4:30880
+	}
 }
 EOF
   chmod 644 /etc/caddy/Caddyfile

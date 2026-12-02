@@ -12,6 +12,22 @@ Grupo `distrischool-demo`, dois nós K3s Ready, 20 pods saudáveis e certificado
 A branch `feat/aws-cicd` continua separada da master; prévias publicadas pelo CI precisam
 ser instaladas explicitamente.
 
+**Atualização em 02/12/2026:** o reconciliador com rollback automático foi instalado e validado
+na demonstração Azure, mantendo a release `1e19934`. O checkpoint privado contém 57 recursos,
+tem modo `0600` e corresponde à versão ativa; não há tentativa pendente. A unidade do deploy
+foi executada novamente e retornou `unchanged`, com timer ativo, dois nós Ready e 20 pods prontos.
+O executável instalado corresponde ao código testado no commit `a0cd350`.
+
+Na validação pública passaram portal, login e WebSocket escolar, HTML/assets dos três painéis,
+login/dashboard/datasource do Grafana, 10/10 alvos Prometheus, API do Mailpit e WebSockets dos
+painéis. O fluxo de recuperação de senha também entregou o e-mail no Mailpit e confirmou o
+login após redefinição; a credencial do smoke está no `deploy.env` privado.
+
+Falhas deliberadas foram testadas em K3s descartável: imagem inválida e smoke HTTP reprovado
+restauraram a versão anterior, e o commit rejeitado não foi reaplicado. Não foram provocadas
+falhas no ambiente público. Resultados do CI e publicação estão nos checks do
+[PR #8](https://github.com/luizvitord/projetocompdist/pull/8).
+
 A instalação inicial usou a [release de prévia `37c4aef`](https://github.com/luizvitord/projetocompdist/releases/tag/deploy-37c4aef31cd4b7ae2c6f28d4a74a40809701cb6b),
 aprovada no [CI de push](https://github.com/luizvitord/projetocompdist/actions/runs/46333171546)
 e [CI do PR](https://github.com/luizvitord/projetocompdist/actions/runs/46333177374).
@@ -169,7 +185,63 @@ prévias, a consulta `latest` pode retornar 404; essa falha não desfaz a instal
 A atualização automática depende de uma release estável publicada pelo fluxo da master.
 A publicação do CI não inclui credenciais Azure. Veja [CI/CD](CI-CD.md) e [deploy, smoke e rollback](DEPLOY-APP.md).
 
+Com o reconciliador atualizado no host, uma falha de apply, rollout ou smoke dispara a restauração
+do checkpoint privado da última release confirmada, seguida de novo rollout e smoke. O commit
+falho fica em quarentena; interrupções são recuperadas antes da consulta ao GitHub. Se o próprio
+rollback falhar, `rollback_failed` mantém a recuperação pendente e impede novas versões. A
+primeira implantação não tem versão anterior. O mecanismo preserva imagens/manifests, mas não
+reverte SQL, eventos nem dados, e não garante recuperação diante de falha do cluster ou migrations
+incompatíveis. O checkpoint `last-good.json` contém Secrets, usa modo `0600` e não deve ser impresso
+ou compartilhado. Consulte os guardrails e a repetição explícita em [Deploy da aplicação](DEPLOY-APP.md).
+
 ## Operar e encerrar
+
+### Abrir Grafana, Prometheus e Mailpit pelo domínio
+
+Após uma instalação saudável, habilite as interfaces com o mesmo login pessoal da CLI:
+
+```sh
+python3 infra/azure/manage.py admin-access "${args[@]}"
+```
+
+No Windows: `./infra/azure/gerenciar.ps1 -Acao admin-access @opcoes`.
+Isso configura o Caddy já instalado e ajusta os caminhos dos três serviços:
+
+- `https://<hostname-da-demo>/grafana/`
+- `https://<hostname-da-demo>/prometheus/`
+- `https://<hostname-da-demo>/mailpit/`
+
+O navegador solicita **usuário `admin`** e a senha **`GRAFANA_ADMIN_PASSWORD`** do
+`.env.azure` privado usado na implantação. O login próprio do Grafana usa a mesma
+credencial. A autenticação do proxy também protege APIs, assets e WebSocket desses
+painéis. O Mailpit recebe os emails de demonstração, inclusive links de redefinição
+de senha; não encaminha mensagens para caixas reais.
+
+O comando lê a senha somente na VM e salva apenas um hash bcrypt no Caddy, em arquivo
+restrito ao administrador e ao serviço. Não abre portas nem cria recursos Azure. Os
+Services continuam ClusterIP e não há Ingress administrativo alternativo. A aplicação,
+o login e o WebSocket escolar continuam usando os caminhos existentes.
+
+`ADMIN_INTERFACES=true`, em `/etc/distrischool/deploy.env`, faz o reconciliador gerar
+os ajustes dos três painéis a cada deploy, inclusive ao aplicar bundles anteriores.
+O timer continua acompanhando as releases estáveis da master. `admin-access` atualiza
+o código confiável do reconciliador via Run Command e reaplica o commit instalado;
+não depende de promover imagens da branch. Os bootstraps preservam essa configuração.
+Compose e Minikube mantêm seus acessos locais.
+
+Para instalar a atualização de rollback no ambiente existente, renove o login pessoal com o
+mesmo `AZURE_CONFIG_DIR`, tenant e assinatura, confira `check` e execute o `admin-access` acima
+a partir do checkout revisado que contém o novo reconciliador. Essa operação existente envia
+`deploy.py` por Run Command e reaplica a release instalada; o bundle publicado pelo CI não contém
+esse executável. Confirme o resultado do comando, os rollouts e o smoke antes de declarar a
+proteção ativa. Não provoque falhas no ambiente público para demonstrar rollback.
+
+O Caddy resolve os ClusterIPs na habilitação. Se um Service for excluído/recriado,
+repita `admin-access`. Em falha de validação/rollout, o comando preserva as rotas
+públicas anteriores; a configuração desejada de subpaths permanece no reconciliador
+para retomada. Confira os pods antes de repetir. Não edite ou publique o `.env.azure`.
+
+### Desligar ou remover a demonstração
 
 Reutilize os mesmos argumentos de assinatura, diretório, grupo e localização:
 

@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory=$true)]
-    [ValidateSet('check','provision','status','install','start','stop','delete')]
+    [ValidateSet('check','provision','status','install','admin-access','start','stop','delete')]
     [string]$Acao,
     [Parameter(Mandatory=$true)][string]$Subscription,
     [Parameter(Mandatory=$true)][string]$Tenant,

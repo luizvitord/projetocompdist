@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import tarfile
 import tempfile
@@ -99,6 +100,10 @@ class FakeCluster:
             return 'kind: List\napiVersion: v1\nitems: []\n'
         if 'get' in args and 'secret' in args:
             return json.dumps(self.secret) if self.secret else ''
+        if 'create' in args and '--dry-run=client' in args:
+            return json.dumps({'apiVersion': 'v1', 'kind': 'ConfigMap',
+                               'metadata': {'name': 'fixture', 'namespace': 'distrischool'},
+                               'data': {'test': 'true'}})
         if 'apply' in args:
             self.applied.append(data)
         if 'rollout' in args and self.fail_rollout:
@@ -173,6 +178,96 @@ class ReconcileTests(unittest.TestCase):
         cluster = FakeCluster()
         self.assertEqual(self.reconcile(cluster), 'applied')
         self.assertTrue(cluster.applied)
+
+    def test_admin_interfaces_are_opt_in_and_legacy_status_stays_idempotent(self):
+        cluster = FakeCluster()
+        self.reconcile(cluster)
+        self.assertNotIn('patches', cluster.customization)
+        status_path = self.config.state_dir / 'status.json'
+        status = json.loads(status_path.read_text())
+        status.pop('adminInterfaces', None)
+        status_path.write_text(json.dumps(status))
+        self.assertEqual(self.reconcile(FakeCluster()), 'unchanged')
+
+    def test_enabling_admin_interfaces_reapplies_legacy_release_once(self):
+        self.reconcile(FakeCluster())
+        status_path = self.config.state_dir / 'status.json'
+        status = json.loads(status_path.read_text())
+        status.pop('adminInterfaces', None)
+        status_path.write_text(json.dumps(status))
+        self.config.admin_interfaces = True
+        cluster = FakeCluster()
+        self.assertEqual(self.reconcile(cluster), 'applied')
+        self.assertTrue(cluster.applied)
+        self.assertIs(json.loads(status_path.read_text())['adminInterfaces'], True)
+        self.assertEqual(self.reconcile(FakeCluster()), 'unchanged')
+
+    def test_disabling_admin_interfaces_reapplies_without_subpath_patches(self):
+        self.config.admin_interfaces = True
+        self.reconcile(FakeCluster())
+        self.config.admin_interfaces = False
+        cluster = FakeCluster()
+        self.assertEqual(self.reconcile(cluster), 'applied')
+        self.assertNotIn('patches', cluster.customization)
+        status = json.loads((self.config.state_dir / 'status.json').read_text())
+        self.assertIs(status['adminInterfaces'], False)
+
+    def test_admin_wrapper_sets_all_subpaths_and_keeps_existing_prometheus_args(self):
+        self.config.admin_interfaces = True
+        cluster = FakeCluster()
+        self.reconcile(cluster)
+        patches = cluster.customization.get('patches', [])
+        strategic = {value['metadata']['name']: value for entry in patches
+                     if isinstance(value := json.loads(entry['patch']), dict)}
+        self.assertEqual(set(strategic), {'grafana', 'mailpit'})
+        grafana = strategic['grafana']['spec']['template']['spec']['containers'][0]
+        self.assertEqual(grafana['name'], 'grafana')
+        self.assertEqual({entry['name']: entry['value'] for entry in grafana['env']}, {
+            'GF_SERVER_ROOT_URL': 'https://school.example/grafana/',
+            'GF_SERVER_SERVE_FROM_SUB_PATH': 'true'})
+        for probe in ('startupProbe', 'readinessProbe', 'livenessProbe'):
+            self.assertEqual(grafana[probe]['httpGet']['path'], '/grafana/api/health')
+        mailpit = strategic['mailpit']['spec']['template']['spec']['containers'][0]
+        self.assertEqual(mailpit['name'], 'mailpit')
+        self.assertIn({'name': 'MP_WEBROOT', 'value': '/mailpit/'}, mailpit['env'])
+        self.assertEqual(mailpit['readinessProbe']['httpGet']['path'], '/mailpit/readyz')
+        self.assertEqual(mailpit['livenessProbe']['httpGet']['path'], '/mailpit/livez')
+        prometheus = next(entry for entry in patches if entry.get('target', {}).get('name') == 'prometheus')
+        args = ['--config.file=/etc/prometheus/prometheus.yml', '--storage.tsdb.retention.time=6h']
+        for operation in json.loads(prometheus['patch']):
+            self.assertEqual(operation['op'], 'add')
+            self.assertEqual(operation['path'], '/spec/template/spec/containers/0/args/-')
+            args.append(operation['value'])
+        self.assertEqual(args, ['--config.file=/etc/prometheus/prometheus.yml',
+                               '--storage.tsdb.retention.time=6h',
+                               '--web.external-url=/prometheus/', '--web.route-prefix=/'])
+
+    def test_admin_subpaths_survive_a_different_release_bundle(self):
+        self.config.admin_interfaces = True
+        first = FakeCluster()
+        self.reconcile(first)
+        self.manifest['commit'] = 'c' * 40
+        self.manifest['bundle']['url'] = f'https://github.com/{REPO}/releases/download/deploy-' + 'c' * 40 + '/deploy.tar.gz'
+        second = FakeCluster()
+        self.assertEqual(self.reconcile(second), 'applied')
+        self.assertTrue(second.customization.get('patches'))
+        self.assertEqual(second.customization['patches'], first.customization['patches'])
+
+    def test_cli_accepts_admin_flag_or_explicit_true_environment(self):
+        for value, extra, expected in [('true', [], True), ('false', [], False),
+                                       ('false', ['--admin-interfaces'], True)]:
+            captured = []
+            def capture(manifest, payload, config, **kwargs):
+                captured.append(config)
+                return 'applied'
+            argv = ['deploy.py', '--public-url', self.config.public_url, '--env-file', str(self.env),
+                    '--state-dir', str(self.config.state_dir), *extra]
+            with self.subTest(value=value, extra=extra), patch.dict(os.environ, {'ADMIN_INTERFACES': value}), \
+                    patch.object(deploy.sys, 'argv', argv), \
+                    patch.object(deploy, 'fetch_release', return_value=(self.manifest, self.payload)), \
+                    patch.object(deploy, 'reconcile', capture), patch('sys.stdout', new=io.StringIO()):
+                self.assertEqual(deploy.main(), 0)
+            self.assertIs(getattr(captured[0], 'admin_interfaces', None), expected)
 
     def test_changed_env_cannot_be_hidden_by_unchanged_release(self):
         self.reconcile(FakeCluster())
